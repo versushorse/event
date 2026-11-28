@@ -32,7 +32,7 @@ void main() {
     expect(find.text('岩手県'), findsNothing);
     expect(find.text('地元グルメ・食事処'), findsWidgets);
     expect(find.text('観光地・名所'), findsWidgets);
-    expect(find.text('大きな公園（小学生）'), findsWidgets);
+    expect(find.text('大きな公園'), findsWidgets);
     expect(find.text('屋内スポット'), findsWidgets);
     expect(find.text('小さな公園'), findsWidgets);
     expect(find.text('ジャンル追加'), findsOneWidget);
@@ -62,8 +62,8 @@ void main() {
     // 下部ナビゲーションのタブが表示されていることを確認
     expect(find.text('AI提案・検索'), findsOneWidget);
     expect(find.text('ドライブ地図'), findsOneWidget);
-    expect(find.text('夫婦の行きたい！'), findsOneWidget);
-    expect(find.text('旅のしおり'), findsOneWidget);
+    expect(find.text('行きたいリスト'), findsOneWidget);
+    expect(find.text('旅のしおり'), findsWidgets);
   });
 
   test('直近の週末（11/9月曜日に調べたら11/14土〜11/15日）の自動算出テスト', () {
@@ -112,7 +112,7 @@ void main() {
 
     final spots = GeminiOutingService.getInitialSpots().take(2).toList();
     final text = CoupleSyncService.exportFavoritesShareText(spots, room);
-    expect(text.contains('夫婦の行きたいスポット一覧'), isTrue);
+    expect(text.contains('行きたいスポット一覧'), isTrue);
     expect(text.contains(room), isTrue);
   });
 

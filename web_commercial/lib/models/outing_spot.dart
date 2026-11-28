@@ -144,7 +144,7 @@ enum SpotCategory {
   gourmet('グルメ・マルシェ', '🍠'),
   dining('地元グルメ・食事処', '🍽️'),
   tourism('観光地・名所', '📸'),
-  park('大きな公園（小学生）', '🏃'),
+  park('大きな公園', '🏃'),
   onsen('温泉・日帰り銭湯', '♨️'),
   indoor('屋内スポット', '🏛️'),
   smallPark('小さな公園', '🌳'),
@@ -201,7 +201,7 @@ class CouplePreferenceAiInsight {
 /// イベント・スポットのタイプ別タグ（小学生向け・グルメ・駐車場など）
 enum SpotTag {
   food('グルメ・マルシェ', '🍠'),
-  kids('小学生・アスレチック', '🏃'),
+  kids('公園・アスレチック', '🏃'),
   onsen('温泉・露天風呂・サウナ', '♨️'),
   nature('自然・広大な広場', '🌿'),
   indoor('屋内・雨でもOK', '🏛️'),
@@ -222,13 +222,12 @@ enum SpotTag {
   }
 }
 
-/// 誰が「行きたい！」に追加したか（夫婦・パートナー共有用 / Web版はme）
-/// ※既存データ(index保存)との後方互換性維持のため、husband/wife/bothの順を変更しないこと
+/// 誰が「行きたい！」に追加したか（共有メンバー / 個人保存用。既存index互換のため順序維持）
 enum PartnerPick {
-  husband('夫が気になる', '🙋‍♂️'),
-  wife('妻が気になる', '🙋‍♀️'),
-  both('2人とも行きたい！', '💑'),
-  me('自分のお気に入り', '❤️');
+  husband('メンバーA', '👤'),
+  wife('メンバーB', '👥'),
+  both('一緒に行きたい！', '✨'),
+  me('行きたい！', '❤️');
 
   final String label;
   final String icon;
@@ -811,7 +810,7 @@ class OutingSpot {
       '🚗 $driveTimeLabel（約${distanceKm.toStringAsFixed(0)}km）',
       '📅 $scheduleText',
       '🅿️ $parkingInfo',
-      if (coupleNote.isNotEmpty) '💬 夫婦メモ: $coupleNote',
+      if (coupleNote.isNotEmpty) '💬 メモ: $coupleNote',
       if (url.isNotEmpty) '🌐 公式/元記事: $url',
       '🗺️ 地図: $googleMapsUrl',
     ].join('\n');
@@ -836,11 +835,11 @@ class OutingSpot {
         '🌐 ${url.isNotEmpty ? url : googleMapsUrl}';
   }
 
-  /// 夫婦でLINEなどに共有するためのテキストを生成する
+  /// LINEなどに共有するためのテキストを生成する
   String toShareText() {
     final tagText = tags.map((t) => '#${t.label}').join(' ');
     final points = recommendPoints.map((p) => '・$p').join('\n');
-    final notePart = coupleNote.isNotEmpty ? '\n💬 夫婦メモ: $coupleNote\n' : '';
+    final notePart = coupleNote.isNotEmpty ? '\n💬 メモ: $coupleNote\n' : '';
     final visitedPart = isVisited
         ? '\n💮 行ったよ記録（$visitedDate / ★$visitedRating）: $visitedMemory\n'
         : '';

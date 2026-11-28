@@ -695,24 +695,28 @@ class CoupleSyncService {
     }
   }
 
-  /// 夫婦・パートナーのお気に入りをLINEやメールで共有するためのテキストを作成
+  /// お気に入りをLINEやメールで共有するためのテキストを作成
   static String exportFavoritesShareText(
       List<OutingSpot> favorites, String roomCode) {
     if (favorites.isEmpty) {
-      return '【おでかけナビ】まだ行きたいスポットが登録されていません。\n合言葉: $roomCode';
+      return '【おでかけナビ】まだ行きたいスポットが登録されていません。${roomCode.isNotEmpty ? "\n合言葉: $roomCode" : ""}';
     }
 
     final buffer = StringBuffer();
-    buffer.writeln('💑 おでかけナビ 夫婦の行きたいスポット一覧');
-    buffer.writeln('🔑 家族合言葉: $roomCode\n');
+    buffer.writeln('❤️ おでかけナビ 行きたいスポット一覧');
+    if (roomCode.isNotEmpty) {
+      buffer.writeln('🔑 共有合言葉: $roomCode\n');
+    } else {
+      buffer.writeln();
+    }
 
     for (var i = 0; i < favorites.length; i++) {
       final spot = favorites[i];
-      final pickLabel = spot.pickedBy?.label ?? '2人とも';
+      final pickLabel = spot.pickedBy?.label ?? '行きたい！';
       final visitedBadge = spot.isVisited ? ' 💮[行ったよ！]' : '';
       buffer.writeln('${i + 1}. ${spot.title}$visitedBadge');
       buffer.writeln('   📍 ${spot.address}');
-      buffer.writeln('   🙋 担当: $pickLabel');
+      buffer.writeln('   ❤️ ステータス: $pickLabel');
       if (spot.coupleNote.isNotEmpty) {
         buffer.writeln('   💬 メモ: ${spot.coupleNote}');
       }
@@ -728,7 +732,9 @@ class CoupleSyncService {
       buffer.writeln();
     }
 
-    buffer.writeln('アプリの「夫婦の行きたい！」画面で合言葉「$roomCode」を入力すると同期できます！');
+    buffer.writeln(roomCode.isNotEmpty
+        ? 'アプリの「行きたいリスト」画面で合言葉「$roomCode」を入力すると同期できます！'
+        : 'アプリの「行きたいリスト」から作成・共有できます！');
     return buffer.toString();
   }
 

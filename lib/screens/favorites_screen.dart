@@ -71,7 +71,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
 
     return Column(
       children: [
-        // 夫婦のリアルタイム共有ルーム情報ヘッダー
+        // 共有ルーム情報ヘッダー
         Container(
           width: double.infinity,
           margin: const EdgeInsets.fromLTRB(16, 12, 16, 6),
@@ -97,14 +97,14 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
             children: [
               Row(
                 children: [
-                  const Text('💑', style: TextStyle(fontSize: 26)),
+                  const Text('❤️', style: TextStyle(fontSize: 24)),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          '夫婦の共有ボード ＆ 思い出スタンプ帳',
+                          '行きたいリスト ＆ 思い出スタンプ帳',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -129,7 +129,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                             Expanded(
                               child: Text(
                                 widget.coupleRoomCode.isEmpty
-                                    ? '合言葉: 未設定（🔑から設定で夫婦同期ON）'
+                                    ? '合言葉: 未設定（🔑から設定で家族・友達と共有ON）'
                                     : '合言葉: ${widget.coupleRoomCode}（同期: ${widget.syncStatusLabel}）',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -186,54 +186,56 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-              // このスマホが夫か妻かの設定バー（ハート押下時に自動識別）
-              Container(
-                width: double.infinity,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: colorScheme.surface.withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    const Text(
-                      '📱 このスマホ:',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
+              if (widget.coupleRoomCode.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                // 共有ルーム参加時のメンバー切替バー
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surface.withValues(alpha: 0.85),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text(
+                        '📱 このスマホ:',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
-                    ),
-                    SafeChoiceChip(
-                      visualDensity: VisualDensity.compact,
-                      label: const Text('🙋‍♂️ 夫（パパ）',
-                          style: TextStyle(fontSize: 12)),
-                      selected: widget.myRole == PartnerPick.husband,
-                      onSelected: (_) =>
-                          widget.onChangeMyRole?.call(PartnerPick.husband),
-                    ),
-                    SafeChoiceChip(
-                      visualDensity: VisualDensity.compact,
-                      label: const Text('🙋‍♀️ 妻（ママ）',
-                          style: TextStyle(fontSize: 12)),
-                      selected: widget.myRole == PartnerPick.wife,
-                      onSelected: (_) =>
-                          widget.onChangeMyRole?.call(PartnerPick.wife),
-                    ),
-                    Text(
-                      '※❤️を押すと自動で識別',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: colorScheme.onSurfaceVariant,
+                      SafeChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        label: const Text('👤 メンバーA',
+                            style: TextStyle(fontSize: 12)),
+                        selected: widget.myRole != PartnerPick.wife,
+                        onSelected: (_) =>
+                            widget.onChangeMyRole?.call(PartnerPick.husband),
                       ),
-                    ),
-                  ],
+                      SafeChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        label: const Text('👥 メンバーB',
+                            style: TextStyle(fontSize: 12)),
+                        selected: widget.myRole == PartnerPick.wife,
+                        onSelected: (_) =>
+                            widget.onChangeMyRole?.call(PartnerPick.wife),
+                      ),
+                      Text(
+                        '※共有ルームで❤️を押すと自動で識別',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+              ],
               if (MonetizationService.enablePremiumSubscription &&
                   !widget.isPremium) ...[
                 const SizedBox(height: 8),
@@ -304,32 +306,38 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                   if (val) _selectedFilter = null;
                 }),
               ),
-              const SizedBox(width: 6),
-              ...[
-                PartnerPick.husband,
-                PartnerPick.wife,
-                PartnerPick.both,
-              ].map((pick) {
-                final count = widget.favoriteSpots
-                    .where((s) => s.pickedBy == pick)
-                    .length;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: SafeFilterChip(
-                    visualDensity: VisualDensity.compact,
-                    avatar: Text(pick.icon),
-                    label: Text('${pick.label} ($count)'),
-                    selected: _selectedFilter == pick && !_onlyVisitedFilter,
-                    onSelected: (_) {
-                      setState(() {
-                        _onlyVisitedFilter = false;
-                        _selectedFilter =
-                            _selectedFilter == pick ? null : pick;
-                      });
-                    },
-                  ),
-                );
-              }),
+              if (widget.coupleRoomCode.isNotEmpty ||
+                  widget.favoriteSpots.any((s) =>
+                      s.pickedBy == PartnerPick.husband ||
+                      s.pickedBy == PartnerPick.wife ||
+                      s.pickedBy == PartnerPick.both)) ...[
+                const SizedBox(width: 6),
+                ...[
+                  PartnerPick.husband,
+                  PartnerPick.wife,
+                  PartnerPick.both,
+                ].map((pick) {
+                  final count = widget.favoriteSpots
+                      .where((s) => s.pickedBy == pick)
+                      .length;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: SafeFilterChip(
+                      visualDensity: VisualDensity.compact,
+                      avatar: Text(pick.icon),
+                      label: Text('${pick.label} ($count)'),
+                      selected: _selectedFilter == pick && !_onlyVisitedFilter,
+                      onSelected: (_) {
+                        setState(() {
+                          _onlyVisitedFilter = false;
+                          _selectedFilter =
+                              _selectedFilter == pick ? null : pick;
+                        });
+                      },
+                    ),
+                  );
+                }),
+              ],
             ],
           ),
         ),
@@ -401,8 +409,8 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                         const SizedBox(height: 6),
                         Text(
                           _onlyVisitedFilter
-                              ? '実際にお出かけしたスポットの「💮 行ったよ！」ボタンを押すと、家族の思い出スタンプ帳として記録されます！'
-                              : '奥様または旦那様がハートボタンを押すと、自動的に2人のスマホに候補が同期されます！',
+                              ? '実際にお出かけしたスポットの「💮 行ったよ！」ボタンを押すと、思い出スタンプ帳として記録されます！'
+                              : '気になるスポットのハート❤️ボタンを押すと「行きたいリスト」に保存されます！\n（🔑合言葉を設定すると家族・パートナー・友達ともリアルタイム同期できます）',
                           textAlign: TextAlign.center,
                           style:
                               Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -429,7 +437,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   /// お気に入りスポット1件分のカードUI
   Widget _buildFavoriteCard(BuildContext context, OutingSpot spot) {
     final colorScheme = Theme.of(context).colorScheme;
-    final pick = spot.pickedBy ?? PartnerPick.both;
+    final pick = spot.pickedBy ?? PartnerPick.me;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -443,7 +451,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 夫婦ステータスバッジ ＆ 💮行ったよバッジ ＆ 削除ボタン
+              // ステータスバッジ ＆ 💮行ったよバッジ ＆ 削除ボタン
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -497,11 +505,13 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                             ),
                           ),
                         ),
-                        if (pick != PartnerPick.both &&
+                        if (widget.coupleRoomCode.isNotEmpty &&
+                            pick != PartnerPick.both &&
+                            pick != PartnerPick.me &&
                             pick != widget.myRole)
                           SafeActionChip(
                             visualDensity: VisualDensity.compact,
-                            avatar: const Text('💑'),
+                            avatar: const Text('✨'),
                             label: const Text(
                               '私も行きたい！',
                               style: TextStyle(
@@ -657,7 +667,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                 ),
               ],
 
-              // 夫婦のひとことメモ欄
+              // ひとことメモ欄
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
@@ -674,7 +684,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     Expanded(
                       child: Text(
                         spot.coupleNote.isEmpty
-                            ? '夫婦メモを追加（例：土曜の午前中に出発しよう！）'
+                            ? 'ひとことメモを追加（例：土曜の午前中に出発しよう！）'
                             : spot.coupleNote,
                         style: TextStyle(
                           fontSize: 13,
@@ -815,7 +825,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    '夫婦の行きたい候補から選ばれた今週末の行き先は…',
+                    '行きたいリストから選ばれた今週末の行き先は…',
                     style: TextStyle(fontSize: 12.5),
                   ),
                   const SizedBox(height: 12),
@@ -882,9 +892,18 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   }
 
   void _showEditFavoriteDialog(BuildContext context, OutingSpot spot) {
-    var selectedPick = (spot.pickedBy == null || spot.pickedBy == PartnerPick.me)
-        ? PartnerPick.both
-        : spot.pickedBy!;
+    var selectedPick = spot.pickedBy ?? PartnerPick.me;
+    final choices = widget.coupleRoomCode.isNotEmpty
+        ? [
+            PartnerPick.me,
+            PartnerPick.husband,
+            PartnerPick.wife,
+            PartnerPick.both,
+          ]
+        : [PartnerPick.me, PartnerPick.both];
+    if (!choices.contains(selectedPick)) {
+      choices.add(selectedPick);
+    }
     final noteController = TextEditingController(text: spot.coupleNote);
 
     showDialog<void>(
@@ -893,24 +912,20 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              title: Text('「${spot.title}」の共有設定'),
+              title: Text('「${spot.title}」のメモ・ステータス'),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    '誰の行きたい候補ですか？',
+                    'ステータス',
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
-                    children: [
-                      PartnerPick.husband,
-                      PartnerPick.wife,
-                      PartnerPick.both,
-                    ].map((pick) {
+                    children: choices.map((pick) {
                       return SafeChoiceChip(
                         avatar: Text(pick.icon),
                         label: Text(pick.label),
@@ -923,7 +938,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                   ),
                   const SizedBox(height: 16),
                   const Text(
-                    '夫婦のひとことメモ',
+                    'ひとことメモ',
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
@@ -967,20 +982,20 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('💑 夫婦の共有合言葉の設定'),
+          title: const Text('🔑 共有ルームの合言葉設定'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'ご夫婦の2台のAndroidスマホで同じ「合言葉」を設定すると、どちらかが追加した候補や旅のしおり・思い出スタンプが自動でリアルタイム同期されます。',
+                'パートナー・家族・友達のスマホで同じ「合言葉」を設定すると、追加した行きたいリストや旅のしおり・思い出スタンプが自動でリアルタイム同期されます。',
                 style: TextStyle(fontSize: 13),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: controller,
                 decoration: const InputDecoration(
-                  labelText: '家族ルーム合言葉',
+                  labelText: '共有ルーム合言葉',
                   hintText: '例: pair-7k3m-9p2x',
                   border: OutlineInputBorder(),
                 ),

@@ -57,6 +57,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// ユーザーが手動で地域タブを保存済みか
   bool _hasCustomRegionsSaved = false;
 
+  /// 初回GPS自動登録時の案内通知をすでに表示したか
+  bool _hasNotifiedAutoRegion = false;
+
   /// 左端の「現在地」ボタンが選択されているか（商用版は初回デフォルトON）
   bool _isCurrentLocationSelected = true;
 
@@ -143,9 +146,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// 夫婦共有ルームの合言葉（初期は空文字で端末内のみ）
   String _coupleRoomCode = '';
 
-  /// このスマホの使用者（夫 or 妻。ハートを押した時点で自動識別）
-  PartnerPick _myRole = PartnerPick.husband;
-  bool _hasSelectedMyRole = false;
+  /// このスマホの使用者（シングル通常利用時はme、共有ルームではメンバーA/B）
+  PartnerPick _myRole = PartnerPick.me;
 
   /// 夫婦同期のステータス文字列
   String _syncStatusLabel = '未設定（端末内のみ）';
@@ -263,6 +265,44 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  /// 初回GPS取得時（まだ地域タブ未保存の場合）に該当地方セットを自動登録・保存し、一度だけ通知する
+  Future<void> _autoRegisterRegionGroupIfNeeded(
+    TohokuRegion nearest,
+    List<TohokuRegion> groupRegions,
+  ) async {
+    if (_hasCustomRegionsSaved ||
+        _hasNotifiedAutoRegion ||
+        groupRegions.isEmpty) {
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (_hasCustomRegionsSaved || _hasNotifiedAutoRegion || !mounted) {
+      return;
+    }
+    // すでに保存済み（手動変更または初回自動登録済み）なら何もしない
+    if (prefs.getStringList(_prefKeyCustomRegions) != null) {
+      setState(() => _hasCustomRegionsSaved = true);
+      return;
+    }
+    _hasNotifiedAutoRegion = true;
+    await _saveCustomRegions(groupRegions);
+    if (!mounted) return;
+    setState(() {
+      _hasCustomRegionsSaved = true;
+      _customRegions = groupRegions;
+    });
+    final regionNames = groupRegions.map((r) => r.label).join('・');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '📍 現在地（${nearest.label}）に合わせて、${nearest.areaGroup}エリア（$regionNames）を地域タブに登録しました！（地域変更からいつでも変更できます）',
+        ),
+        duration: const Duration(seconds: 5),
+        showCloseIcon: true,
+      ),
+    );
+  }
+
   /// GPS現在地から最寄り都道府県＆地方セットを自動判定して反映
   void _applyAutoRegionFromLocation(LocationResult loc) {
     if (!mounted) return;
@@ -282,13 +322,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final nearest = TohokuRegion.nearestTo(loc.latitude, loc.longitude);
     setState(() {
       _selectedRegion = nearest;
-      if (!_hasCustomRegionsSaved) {
-        final groupRegions = TohokuRegion.regionsByGroup(nearest.areaGroup);
-        if (groupRegions.isNotEmpty) {
-          _customRegions = groupRegions;
-        }
-      }
     });
+    _autoRegisterRegionGroupIfNeeded(
+      nearest,
+      TohokuRegion.regionsByGroup(nearest.areaGroup),
+    );
     _fetchRegionWeather(nearest);
   }
 
@@ -468,9 +506,8 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) {
       setState(() {
         _tripPlans = savedTrips;
-        if (savedRole != null && savedRole != PartnerPick.me) {
+        if (savedRole != null) {
           _myRole = savedRole;
-          _hasSelectedMyRole = true;
         }
       });
     }
@@ -1053,13 +1090,11 @@ class _HomeScreenState extends State<HomeScreen> {
         setState(() {
           _selectedRegion = nearest;
           _mapCenterLatLng = LatLng(loc.latitude, loc.longitude);
-          if (!_hasCustomRegionsSaved) {
-            final groupRegions = TohokuRegion.regionsByGroup(nearest.areaGroup);
-            if (groupRegions.isNotEmpty) {
-              _customRegions = groupRegions;
-            }
-          }
         });
+        await _autoRegisterRegionGroupIfNeeded(
+          nearest,
+          TohokuRegion.regionsByGroup(nearest.areaGroup),
+        );
       } else {
         setState(() {
           _mapCenterLatLng = LatLng(loc.latitude, loc.longitude);
@@ -1687,55 +1722,17 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _setMyRole(PartnerPick role) async {
     setState(() {
       _myRole = role;
-      _hasSelectedMyRole = true;
     });
     await CoupleSyncService.saveMyRole(role);
     if (!mounted) return;
     ScaffoldMessenger.of(context).clearSnackBars();
-    final roleName = role == PartnerPick.wife ? '妻（ママ）' : '夫（パパ）';
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          '📱 このスマホを「${role.icon} $roleName」に設定しました！ハートを押すと自動で識別されます',
+          '📱 このスマホを「${role.icon} ${role.label}」に設定しました！共有時の候補が自動で識別されます',
         ),
         duration: const Duration(seconds: 2),
       ),
-    );
-  }
-
-  /// Android版：初回ハート押下時に1回だけ「このスマホは夫 / 妻どちらですか？」を確認するダイアログ
-  Future<PartnerPick?> _promptMyRoleFirstTime() async {
-    return showDialog<PartnerPick>(
-      context: context,
-      builder: (dialogCtx) {
-        return AlertDialog(
-          title: const Row(
-            children: [
-              Text('📱 ', style: TextStyle(fontSize: 22)),
-              Expanded(child: Text('このスマホはどちらですか？')),
-            ],
-          ),
-          content: const Text(
-            '1回選ぶだけで、今後はハート❤️を押した時点で自動的に「夫が気になる」「妻が気になる」として識別されます！\n（※画面右上からいつでも変更できます）',
-            style: TextStyle(fontSize: 13.5, height: 1.45),
-          ),
-          actionsAlignment: MainAxisAlignment.spaceEvenly,
-          actions: [
-            FilledButton.tonalIcon(
-              onPressed: () => Navigator.of(dialogCtx).pop(PartnerPick.husband),
-              icon: const Text('🙋‍♂️', style: TextStyle(fontSize: 18)),
-              label: const Text('夫（パパ）',
-                  style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-            FilledButton.icon(
-              onPressed: () => Navigator.of(dialogCtx).pop(PartnerPick.wife),
-              icon: const Text('🙋‍♀️', style: TextStyle(fontSize: 18)),
-              label: const Text('妻（ママ）',
-                  style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-          ],
-        );
-      },
     );
   }
 
@@ -1753,7 +1750,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  /// お気に入りON/OFF切り替え（ハートを押した時点で夫か妻かを自動識別！）
+  /// お気に入りON/OFF切り替え（ワンタップで行きたいリストへ保存、共有時は自動識別）
   Future<void> _toggleFavorite(OutingSpot target) async {
     if (MonetizationService.enablePremiumSubscription &&
         !target.isFavorite &&
@@ -1784,15 +1781,9 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    if (!target.isFavorite && !_hasSelectedMyRole) {
-      final chosen = await _promptMyRoleFirstTime();
-      if (chosen != null) {
-        await _setMyRole(chosen);
-      } else {
-        _hasSelectedMyRole = true;
-        await CoupleSyncService.saveMyRole(_myRole);
-      }
-    }
+    final effectiveMyPick = _coupleRoomCode.isEmpty
+        ? PartnerPick.me
+        : (_myRole == PartnerPick.me ? PartnerPick.husband : _myRole);
 
     bool upgradedToBoth = false;
     bool downgradedToPartner = false;
@@ -1804,22 +1795,24 @@ class _HomeScreenState extends State<HomeScreen> {
         if (!spot.isFavorite) {
           return spot.copyWith(
             isFavorite: true,
-            pickedBy: _myRole,
+            pickedBy: effectiveMyPick,
           );
-        } else if (spot.pickedBy != null &&
-            spot.pickedBy != _myRole &&
+        } else if (_coupleRoomCode.isNotEmpty &&
+            spot.pickedBy != null &&
+            spot.pickedBy != effectiveMyPick &&
             spot.pickedBy != PartnerPick.both &&
             spot.pickedBy != PartnerPick.me) {
-          // 相手が付けていたスポットに自分もハートを押したら「💑 2人とも行きたい！」に昇格
+          // 相手が付けていたスポットに自分もハートを押したら「✨ 一緒に行きたい！」に昇格
           upgradedToBoth = true;
           return spot.copyWith(
             isFavorite: true,
             pickedBy: PartnerPick.both,
           );
-        } else if (spot.pickedBy == PartnerPick.both) {
-          // 「2人とも」状態から自分のハートを外す場合は、相手の候補まで消さないよう相手分だけ残す
+        } else if (_coupleRoomCode.isNotEmpty &&
+            spot.pickedBy == PartnerPick.both) {
+          // 「一緒に行きたい！」状態から自分のハートを外す場合は、相手の候補まで消さないよう相手分だけ残す
           downgradedToPartner = true;
-          remainingPartnerPick = _myRole == PartnerPick.husband
+          remainingPartnerPick = effectiveMyPick == PartnerPick.husband
               ? PartnerPick.wife
               : PartnerPick.husband;
           return spot.copyWith(
@@ -1856,17 +1849,19 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).clearSnackBars();
-    final pickBadge = updated.pickedBy ?? _myRole;
+    final pickBadge = updated.pickedBy ?? effectiveMyPick;
     final String msg;
     if (upgradedToBoth) {
-      msg = '💑 「${updated.title}」が『2人とも行きたい！』になりました！';
+      msg = '✨ 「${updated.title}」が『一緒に行きたい！』になりました！';
     } else if (downgradedToPartner && remainingPartnerPick != null) {
       msg =
           '自分の行きたいを解除しました（${remainingPartnerPick!.icon} ${remainingPartnerPick!.label} として残ります）';
     } else if (updated.isFavorite) {
-      msg = '❤️ 「${updated.title}」を【${pickBadge.icon} ${pickBadge.label}】として追加しました！';
+      msg = _coupleRoomCode.isEmpty
+          ? '❤️ 「${updated.title}」を行きたいリストに追加しました！'
+          : '❤️ 「${updated.title}」を【${pickBadge.icon} ${pickBadge.label}】として追加しました！';
     } else {
-      msg = '「${updated.title}」を行きたい！リストから外しました';
+      msg = '「${updated.title}」を行きたいリストから外しました';
     }
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -1876,7 +1871,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
 
-    // お気に入り変更に伴い夫婦の好みを再分析
+    // お気に入り変更に伴い好みを再分析
     _fetchCoupleAiInsight();
   }
 
@@ -1897,14 +1892,14 @@ class _HomeScreenState extends State<HomeScreen> {
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('「${target.title}」を行きたい！リストから削除しました'),
+        content: Text('「${target.title}」を行きたいリストから削除しました'),
         duration: const Duration(seconds: 2),
       ),
     );
     _fetchCoupleAiInsight();
   }
 
-  /// 夫婦のお気に入りステータスやメモを更新する
+  /// お気に入りステータスやメモを更新する
   Future<void> _updateFavoriteDetail(
       OutingSpot target, PartnerPick pickedBy, String note) async {
     setState(() {
@@ -1921,7 +1916,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await CoupleSyncService.recordSpotChange(target.id);
     await _pushAndSyncFavorites();
 
-    // メモや担当者更新に伴い夫婦の好みを再分析
+    // メモや担当者更新に伴い好みを再分析
     _fetchCoupleAiInsight();
   }
 
@@ -1932,7 +1927,8 @@ class _HomeScreenState extends State<HomeScreen> {
         if (spot.id != updated.id) return spot;
         return updated.copyWith(
           isFavorite: true,
-          pickedBy: updated.pickedBy ?? PartnerPick.both,
+          pickedBy: updated.pickedBy ??
+              (_coupleRoomCode.isEmpty ? PartnerPick.me : PartnerPick.both),
         );
       }).toList();
     });
@@ -2367,33 +2363,40 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         actions: [
-          // このスマホの使用者（夫 / 妻）ワンタップ切替バッジ
-          Padding(
-            padding: const EdgeInsets.only(right: 2),
-            child: Tooltip(
-              message: 'タップで「夫 / 妻」を切替（ハート押下時に自動識別）',
-              child: SafeActionChip(
-                visualDensity: VisualDensity.compact,
-                avatar: Text(
-                  _myRole.icon,
-                  style: const TextStyle(fontSize: 13),
-                ),
-                label: Text(
-                  _myRole == PartnerPick.wife ? '妻' : '夫',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.bold,
+          // 共有ルーム参加時のみメンバー（A / B）ワンタップ切替バッジを表示
+          if (_coupleRoomCode.isNotEmpty)
+            Builder(
+              builder: (context) {
+                final isMemberB = _myRole == PartnerPick.wife;
+                final currentPick =
+                    isMemberB ? PartnerPick.wife : PartnerPick.husband;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 2),
+                  child: Tooltip(
+                    message: 'タップで共有メンバー（A / B）を切替',
+                    child: SafeActionChip(
+                      visualDensity: VisualDensity.compact,
+                      avatar: Text(
+                        currentPick.icon,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                      label: Text(
+                        isMemberB ? 'B' : 'A',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      onPressed: () {
+                        _setMyRole(
+                          isMemberB ? PartnerPick.husband : PartnerPick.wife,
+                        );
+                      },
+                    ),
                   ),
-                ),
-                onPressed: () {
-                  final nextRole = _myRole == PartnerPick.husband
-                      ? PartnerPick.wife
-                      : PartnerPick.husband;
-                  _setMyRole(nextRole);
-                },
-              ),
+                );
+              },
             ),
-          ),
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: MonetizationService.enablePremiumSubscription
@@ -2530,7 +2533,7 @@ class _HomeScreenState extends State<HomeScreen> {
               label: Text('${_favoriteSpots.length}'),
               child: const Icon(Icons.favorite),
             ),
-            label: '夫婦の行きたい！',
+            label: '行きたいリスト',
           ),
           NavigationDestination(
             icon: Badge(
@@ -2638,7 +2641,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => _runAiSearch(),
                   decoration: InputDecoration(
-                    hintText: '目的地・キーワード（例：山寺、松島）＋下のボタンで周辺検索！',
+                    hintText: '目的地・キーワード（例：東京駅、みなとみらい）＋下のボタンで周辺検索！',
                     prefixIcon:
                         Icon(Icons.auto_awesome, color: colorScheme.primary),
                     suffixIcon: Row(
@@ -2912,7 +2915,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(width: 6),
                       SafeActionChip(
                         avatar: const Text('📒', style: TextStyle(fontSize: 13)),
-                        label: const Text('大阪・名古屋 / 旅のしおり',
+                        label: const Text('旅のしおり',
                             style: TextStyle(
                                 fontSize: 12, fontWeight: FontWeight.bold)),
                         backgroundColor: Colors.orange.shade50,

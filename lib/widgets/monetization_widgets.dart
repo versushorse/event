@@ -636,7 +636,7 @@ Future<void> showPremiumPlanSheet(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '💑 1契約で夫婦・家族2台のスマホで使えます',
+                            '🤝 1契約でパートナー・家族の2台で使えます',
                             style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.bold,
@@ -688,9 +688,9 @@ Future<void> showPremiumPlanSheet(
                     ),
                     const _BenefitRow(
                       icon: '❤️',
-                      title: '夫婦お気に入り＆思い出スタンプ 無制限',
+                      title: '行きたいリスト＆思い出スタンプ 無制限',
                       desc:
-                          '無料枠（${MonetizationService.freeMaxFavorites}件）を超えて家族の思い出をずっと保存',
+                          '無料枠（${MonetizationService.freeMaxFavorites}件）を超えて思い出をずっと保存',
                     ),
                     const _BenefitRow(
                       icon: '📒',
