@@ -19,16 +19,17 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('週末お出かけナビ商用版のホーム画面・東北6県タブ・7大ジャンル・PR広告枠が表示されるかテスト',
+  testWidgets('週末お出かけナビ商用版のホーム画面・初期空地域タブ・7大ジャンル・PR広告枠が表示されるかテスト',
       (WidgetTester tester) async {
     await tester.pumpWidget(const WeekendOutingApp());
     await tester.pumpAndSettle();
 
-    // アプリタイトルと東北地域タブ・Google Places主軸の常設ジャンルが表示されていることを確認
+    // アプリタイトルとGoogle Places主軸の常設ジャンルが表示されていることを確認
     expect(find.text('おでかけナビ'), findsOneWidget);
-    expect(find.text('宮城県'), findsWidgets);
-    expect(find.text('山形県'), findsWidgets);
-    expect(find.text('岩手県'), findsWidgets);
+    // 初期状態（GPS未取得・保存なし）では「現在地」のとなりに東北6県タブが勝手に表示されないことを確認
+    expect(find.text('宮城県'), findsNothing);
+    expect(find.text('山形県'), findsNothing);
+    expect(find.text('岩手県'), findsNothing);
     expect(find.text('地元グルメ・食事処'), findsWidgets);
     expect(find.text('観光地・名所'), findsWidgets);
     expect(find.text('大きな公園（小学生）'), findsWidgets);
@@ -45,7 +46,7 @@ void main() {
 
     // 期間限定イベントのスクレイピングを終了し、Google検索ショートカットへ移行していることを確認
     expect(find.text('期間限定イベント'), findsNothing);
-    expect(find.text('Googleで宮城県のイベント検索'), findsOneWidget);
+    expect(find.text('Googleで東京都のイベント検索'), findsOneWidget);
 
     // 課金UI無効時は下部広告バナーの「広告非表示」ボタンが非表示で、アプリ情報ボタンが表示されることを確認
     expect(find.text('広告非表示'), findsNothing);
@@ -358,6 +359,13 @@ void main() {
     expect(TohokuRegion.nearestTo(38.2682, 140.8694), TohokuRegion.miyagi);
     // 大阪市付近 -> 大阪府
     expect(TohokuRegion.nearestTo(34.6937, 135.5023), TohokuRegion.osaka);
+
+    // 日本国内座標判定（isInJapan）
+    expect(TohokuRegion.isInJapan(35.6812, 139.7671), isTrue); // 東京
+    expect(TohokuRegion.isInJapan(43.0642, 141.3469), isTrue); // 北海道
+    expect(TohokuRegion.isInJapan(26.2124, 127.6809), isTrue); // 沖縄
+    expect(TohokuRegion.isInJapan(40.7128, -74.0060), isFalse); // ニューヨーク
+    expect(TohokuRegion.isInJapan(51.5074, -0.1278), isFalse); // ロンドン
   });
 
   test('夫婦お気に入りの安全マージ同期（片方の上書きで相手が消えない＆2人とも昇格）テスト', () {

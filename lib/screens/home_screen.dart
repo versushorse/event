@@ -50,9 +50,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   static const String _prefKeyCustomRegions = 'custom_favorite_regions_v1';
 
-  /// ユーザーがカスタマイズ可能な地域タブ一覧（初期表示：東北6県）
-  List<TohokuRegion> _customRegions =
-      List<TohokuRegion>.from(TohokuRegion.defaultTohokuRegions);
+  /// ユーザーがカスタマイズ可能な地域タブ一覧（初期表示は「現在地」のとなりを空にし、初回GPS等で自動登録）
+  List<TohokuRegion> _customRegions = [];
 
   /// ユーザーが手動で地域タブを保存済みか
   bool _hasCustomRegionsSaved = false;
@@ -60,8 +59,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// 左端の「現在地」ボタンが選択されているか（商用版は初回デフォルトON）
   bool _isCurrentLocationSelected = true;
 
-  /// 選択中の地域タブ（デフォルト：宮城県）
-  TohokuRegion _selectedRegion = TohokuRegion.miyagi;
+  /// 選択中の地域タブ（初期デフォルト：東京都）
+  TohokuRegion _selectedRegion = TohokuRegion.tokyo;
 
   /// 現在選択中エリアの表示名（「現在地」選択時はGPSエリア名、地域選択時は都道府県名）
   String get _activeAreaLabel => _isCurrentLocationSelected
@@ -133,8 +132,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// ドライブ地図の現在のカメラ中心座標
   LatLng _mapCenterLatLng = LatLng(
-    TohokuRegion.miyagi.centerLat,
-    TohokuRegion.miyagi.centerLng,
+    TohokuRegion.tokyo.centerLat,
+    TohokuRegion.tokyo.centerLng,
   );
 
   /// ドライブ地図上で選択中の周辺検索カテゴリ（複数選択対応）
@@ -266,6 +265,19 @@ class _HomeScreenState extends State<HomeScreen> {
   /// GPS現在地から最寄り都道府県＆地方セットを自動判定して反映
   void _applyAutoRegionFromLocation(LocationResult loc) {
     if (!mounted) return;
+    if (!TohokuRegion.isInJapan(loc.latitude, loc.longitude)) {
+      // 海外など日本国外の座標では日本の地方を自動登録せず、現在地座標の天気のみ更新
+      WeatherService.fetchWeekendWeather(
+        lat: loc.latitude,
+        lng: loc.longitude,
+        areaName: loc.label,
+        targetSaturday: _targetDateRange.start,
+      ).then((weather) {
+        if (!mounted || weather == null) return;
+        setState(() => _currentRegionWeather = weather);
+      });
+      return;
+    }
     final nearest = TohokuRegion.nearestTo(loc.latitude, loc.longitude);
     setState(() {
       _selectedRegion = nearest;
@@ -389,7 +401,7 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _isLocating = false;
         if (_departureArea == '現在地を取得中...') {
-          _departureArea = '宮城・仙台エリア';
+          _departureArea = '東京エリア';
         }
       });
 
@@ -977,7 +989,16 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadCustomRegions() async {
     final prefs = await SharedPreferences.getInstance();
     final keys = prefs.getStringList(_prefKeyCustomRegions);
-    if (keys == null || keys.isEmpty) return;
+    if (keys == null) return;
+    if (keys.isEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _hasCustomRegionsSaved = true;
+        _customRegions = [];
+        _isCurrentLocationSelected = true;
+      });
+      return;
+    }
 
     final loaded = <TohokuRegion>[];
     for (final k in keys) {
@@ -1026,11 +1047,23 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final loc = _currentLocation;
     if (loc != null) {
-      final nearest = TohokuRegion.nearestTo(loc.latitude, loc.longitude);
-      setState(() {
-        _selectedRegion = nearest;
-        _mapCenterLatLng = LatLng(loc.latitude, loc.longitude);
-      });
+      if (TohokuRegion.isInJapan(loc.latitude, loc.longitude)) {
+        final nearest = TohokuRegion.nearestTo(loc.latitude, loc.longitude);
+        setState(() {
+          _selectedRegion = nearest;
+          _mapCenterLatLng = LatLng(loc.latitude, loc.longitude);
+          if (!_hasCustomRegionsSaved) {
+            final groupRegions = TohokuRegion.regionsByGroup(nearest.areaGroup);
+            if (groupRegions.isNotEmpty) {
+              _customRegions = groupRegions;
+            }
+          }
+        });
+      } else {
+        setState(() {
+          _mapCenterLatLng = LatLng(loc.latitude, loc.longitude);
+        });
+      }
       final weather = await WeatherService.fetchWeekendWeather(
         lat: loc.latitude,
         lng: loc.longitude,
@@ -1069,15 +1102,13 @@ class _HomeScreenState extends State<HomeScreen> {
     final selectedSet = _customRegions.toSet();
 
     final presets = <MapEntry<String, List<TohokuRegion>>>[
-      const MapEntry('東北6県', TohokuRegion.defaultTohokuRegions),
       MapEntry('関東7都県', TohokuRegion.regionsByGroup('関東')),
       MapEntry('関西6府県', TohokuRegion.regionsByGroup('関西')),
       MapEntry('中部・北陸', TohokuRegion.regionsByGroup('中部・北陸')),
+      const MapEntry('東北6県', TohokuRegion.defaultTohokuRegions),
+      const MapEntry('北海道', [TohokuRegion.hokkaido]),
       MapEntry('中国・四国', TohokuRegion.regionsByGroup('中国・四国')),
-      MapEntry('北海道・九州沖縄', [
-        TohokuRegion.hokkaido,
-        ...TohokuRegion.regionsByGroup('九州・沖縄'),
-      ]),
+      MapEntry('九州・沖縄', TohokuRegion.regionsByGroup('九州・沖縄')),
     ];
 
     final savedList = await showModalBottomSheet<List<TohokuRegion>>(
@@ -1223,21 +1254,6 @@ class _HomeScreenState extends State<HomeScreen> {
                                             colorScheme.primaryContainer,
                                         visualDensity: VisualDensity.compact,
                                         onSelected: (selected) {
-                                          if (!selected &&
-                                              selectedSet.length <= 1) {
-                                            ScaffoldMessenger.of(ctx)
-                                                .clearSnackBars();
-                                            ScaffoldMessenger.of(ctx)
-                                                .showSnackBar(
-                                              const SnackBar(
-                                                content: Text(
-                                                  '最低1つの地域を選択してください',
-                                                ),
-                                                duration: Duration(seconds: 2),
-                                              ),
-                                            );
-                                            return;
-                                          }
                                           setModalState(() {
                                             if (selected) {
                                               selectedSet.add(region);
@@ -1264,20 +1280,21 @@ class _HomeScreenState extends State<HomeScreen> {
                           TextButton(
                             onPressed: () {
                               setModalState(() {
-                                selectedSet
-                                  ..clear()
-                                  ..addAll(TohokuRegion.defaultTohokuRegions);
+                                selectedSet.clear();
                               });
                             },
-                            child: const Text('東北6県に戻す'),
+                            child: const Text('選択をクリア'),
                           ),
                           const Spacer(),
                           FilledButton.icon(
-                            onPressed: orderedSelected.isEmpty
-                                ? null
-                                : () => Navigator.of(ctx).pop(orderedSelected),
+                            onPressed: () =>
+                                Navigator.of(ctx).pop(orderedSelected),
                             icon: const Icon(Icons.check, size: 18),
-                            label: Text('保存して反映（${orderedSelected.length}件）'),
+                            label: Text(
+                              orderedSelected.isEmpty
+                                  ? '現在地のみで保存'
+                                  : '保存して反映（${orderedSelected.length}件）',
+                            ),
                           ),
                         ],
                       ),
@@ -1291,13 +1308,19 @@ class _HomeScreenState extends State<HomeScreen> {
       },
     );
 
-    if (savedList == null || savedList.isEmpty || !mounted) return;
+    if (savedList == null || !mounted) return;
     await _saveCustomRegions(savedList);
     final selectedStillVisible = savedList.contains(_selectedRegion);
     setState(() {
+      _hasCustomRegionsSaved = true;
       _customRegions = savedList;
+      if (savedList.isEmpty) {
+        _isCurrentLocationSelected = true;
+      }
     });
-    if (!selectedStillVisible && !_isCurrentLocationSelected) {
+    if (savedList.isNotEmpty &&
+        !selectedStillVisible &&
+        !_isCurrentLocationSelected) {
       await _selectRegionAndSearch(savedList.first);
     }
   }
@@ -5106,7 +5129,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 controller: controller,
                 decoration: const InputDecoration(
                   labelText: '出発地（市区町村や駅名）',
-                  hintText: '例: 富谷市 / 仙台市泉区',
+                  hintText: '例: 渋谷区 / 横浜駅 / 大阪市',
                   border: OutlineInputBorder(),
                 ),
               ),

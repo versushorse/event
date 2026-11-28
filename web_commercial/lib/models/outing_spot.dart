@@ -117,7 +117,7 @@ enum TohokuRegion {
 
   /// 指定座標（現在地GPS等）に最も近い都道府県を返す
   static TohokuRegion nearestTo(double lat, double lng) {
-    TohokuRegion best = miyagi;
+    TohokuRegion best = tokyo;
     double bestScore = double.infinity;
     final cosLat = math.cos(lat * math.pi / 180.0);
     for (final region in values) {
@@ -130,6 +130,11 @@ enum TohokuRegion {
       }
     }
     return best;
+  }
+
+  /// 指定座標が日本国内（おおよその緯度経度範囲内）かを判定
+  static bool isInJapan(double lat, double lng) {
+    return lat >= 24.0 && lat <= 46.0 && lng >= 122.0 && lng <= 154.0;
   }
 }
 
