@@ -129,7 +129,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                             Expanded(
                               child: Text(
                                 widget.coupleRoomCode.isEmpty
-                                    ? '合言葉: 未設定（🔑から設定で家族・友達と共有ON）'
+                                    ? '端末内のみ保存（🔑合言葉設定で機種変引き継ぎ・共有ON）'
                                     : '合言葉: ${widget.coupleRoomCode}（同期: ${widget.syncStatusLabel}）',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -410,7 +410,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                         Text(
                           _onlyVisitedFilter
                               ? '実際にお出かけしたスポットの「💮 行ったよ！」ボタンを押すと、思い出スタンプ帳として記録されます！'
-                              : '気になるスポットのハート❤️ボタンを押すと「行きたいリスト」に保存されます！\n（🔑合言葉を設定すると家族・パートナー・友達ともリアルタイム同期できます）',
+                              : '気になるスポットのハート❤️ボタンを押すと「行きたいリスト」に保存されます！\n（🔑合言葉を設定しておくと、機種変更時のデータ引き継ぎや家族・友達との共有にも使えて安心です）',
                           textAlign: TextAlign.center,
                           style:
                               Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -982,20 +982,20 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('🔑 共有ルームの合言葉設定'),
+          title: const Text('🔑 クラウド保存・共有の合言葉設定'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'パートナー・家族・友達のスマホで同じ「合言葉」を設定すると、追加した行きたいリストや旅のしおり・思い出スタンプが自動でリアルタイム同期されます。',
+                '合言葉を設定してメモしておくと、行きたいリスト・旅のしおり・思い出スタンプがクラウドに保存されます。\n機種変更やブラウザの履歴削除でも消えず、別の端末から同じ合言葉を入れるだけで復元できます。家族・パートナー・友達とのリアルタイム共有にも使えます。',
                 style: TextStyle(fontSize: 13),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: controller,
                 decoration: const InputDecoration(
-                  labelText: '共有ルーム合言葉',
+                  labelText: 'クラウド保存・共有の合言葉',
                   hintText: '例: pair-7k3m-9p2x',
                   border: OutlineInputBorder(),
                 ),
@@ -1024,7 +1024,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'クラウド自動同期エンジンが稼働中です。相手のスマホでも同じ合言葉を入力して「今すぐ同期」を押してください。',
+                        '合言葉を保存するとクラウド自動同期がONになります。機種変更先や家族のスマホでも同じ合言葉を入力して「今すぐ同期」を押してください。',
                         style: TextStyle(
                             fontSize: 11, color: Colors.blue.shade900),
                       ),

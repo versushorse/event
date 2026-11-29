@@ -50,15 +50,28 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isLocating = false;
 
   static const String _prefKeyCustomRegions = 'custom_favorite_regions_v1';
+  static const String _prefKeyAutoRegions = 'auto_gps_regions_v2';
+  static const String _prefKeyManualRegions = 'manual_favorite_regions_v2';
+  static const String _prefKeyAutoRegionEnabled = 'auto_gps_region_enabled_v2';
 
-  /// ユーザーがカスタマイズ可能な地域タブ一覧（初期表示は「現在地」のとなりを空にし、初回GPS等で自動登録）
-  List<TohokuRegion> _customRegions = [];
+  /// GPS現在地に応じて自動で切り替わる地方エリアのタブ一覧
+  List<TohokuRegion> _autoRegions = [];
 
-  /// ユーザーが手動で地域タブを保存済みか
-  bool _hasCustomRegionsSaved = false;
+  /// ユーザーが「地域変更」から手動で固定追加した都道府県一覧（GPS移動でも維持）
+  List<TohokuRegion> _manualRegions = [];
 
-  /// 初回GPS自動登録時の案内通知をすでに表示したか
-  bool _hasNotifiedAutoRegion = false;
+  /// GPS取得時に現在地エリアを自動追従するか
+  bool _autoRegionFollowEnabled = true;
+
+  /// SharedPreferencesからの地域設定読み込み完了フラグ（非同期競合防止）
+  bool _hasLoadedRegionPrefs = false;
+
+  /// ホーム画面の地域タブに実際に表示する都道府県一覧（自動＋手動の重複なし結合）
+  List<TohokuRegion> get _visibleRegions => RegionTabManager.mergeVisibleRegions(
+        autoRegions: _autoRegions,
+        manualRegions: _manualRegions,
+        autoEnabled: _autoRegionFollowEnabled,
+      );
 
   /// 左端の「現在地」ボタンが選択されているか（商用版は初回デフォルトON）
   bool _isCurrentLocationSelected = true;
@@ -265,49 +278,63 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  /// 初回GPS取得時（まだ地域タブ未保存の場合）に該当地方セットを自動登録・保存し、一度だけ通知する
-  Future<void> _autoRegisterRegionGroupIfNeeded(
-    TohokuRegion nearest,
-    List<TohokuRegion> groupRegions,
-  ) async {
-    if (_hasCustomRegionsSaved ||
-        _hasNotifiedAutoRegion ||
-        groupRegions.isEmpty) {
-      return;
+  bool _sameRegionList(List<TohokuRegion> a, List<TohokuRegion> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
     }
-    final prefs = await SharedPreferences.getInstance();
-    if (_hasCustomRegionsSaved || _hasNotifiedAutoRegion || !mounted) {
-      return;
+    return true;
+  }
+
+  /// GPS取得時に「自動エリア枠」だけを更新・保存し、変更時はユーザーへ通知する（手動追加枠は維持）
+  Future<void> _updateAutoRegionFromGps(TohokuRegion? nearest) async {
+    if (!_hasLoadedRegionPrefs) {
+      await _loadCustomRegions();
     }
-    // すでに保存済み（手動変更または初回自動登録済み）なら何もしない
-    if (prefs.getStringList(_prefKeyCustomRegions) != null) {
-      setState(() => _hasCustomRegionsSaved = true);
-      return;
-    }
-    _hasNotifiedAutoRegion = true;
-    await _saveCustomRegions(groupRegions);
+    if (!mounted || !_autoRegionFollowEnabled) return;
+
+    final List<TohokuRegion> nextAuto = nearest == null
+        ? const []
+        : TohokuRegion.regionsByGroup(nearest.areaGroup);
+    if (_sameRegionList(_autoRegions, nextAuto)) return;
+
+    final wasEmpty = _autoRegions.isEmpty;
+    await _saveRegionPreferences(
+      autoRegions: nextAuto,
+      manualRegions: _manualRegions,
+      autoEnabled: _autoRegionFollowEnabled,
+    );
     if (!mounted) return;
     setState(() {
-      _hasCustomRegionsSaved = true;
-      _customRegions = groupRegions;
+      _autoRegions = nextAuto;
+      final visible = _visibleRegions;
+      if (!_isCurrentLocationSelected && !visible.contains(_selectedRegion)) {
+        _selectedRegion =
+            nearest ?? (visible.isNotEmpty ? visible.first : TohokuRegion.tokyo);
+      }
     });
-    final regionNames = groupRegions.map((r) => r.label).join('・');
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          '📍 現在地（${nearest.label}）に合わせて、${nearest.areaGroup}エリア（$regionNames）を地域タブに登録しました！（地域変更からいつでも変更できます）',
+
+    if (nearest != null && nextAuto.isNotEmpty) {
+      final regionNames = nextAuto.map((r) => r.label).join('・');
+      final message = wasEmpty
+          ? '📍 現在地（${nearest.label}）に合わせて、${nearest.areaGroup}エリア（$regionNames）を地域タブに自動設定しました！（地域変更から手動追加・OFFも可能）'
+          : '📍 現在地（${nearest.label}）に合わせて、自動エリアを${nearest.areaGroup}（$regionNames）に切り替えました！${_manualRegions.isNotEmpty ? '（手動追加した地域はそのまま残っています）' : ''}';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 5),
+          showCloseIcon: true,
         ),
-        duration: const Duration(seconds: 5),
-        showCloseIcon: true,
-      ),
-    );
+      );
+    }
   }
 
   /// GPS現在地から最寄り都道府県＆地方セットを自動判定して反映
   void _applyAutoRegionFromLocation(LocationResult loc) {
     if (!mounted) return;
     if (!TohokuRegion.isInJapan(loc.latitude, loc.longitude)) {
-      // 海外など日本国外の座標では日本の地方を自動登録せず、現在地座標の天気のみ更新
+      // 海外など日本国外の座標では自動エリアを空にし（手動追加地域は維持）、現在地座標の天気のみ更新
+      _updateAutoRegionFromGps(null);
       WeatherService.fetchWeekendWeather(
         lat: loc.latitude,
         lng: loc.longitude,
@@ -323,10 +350,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _selectedRegion = nearest;
     });
-    _autoRegisterRegionGroupIfNeeded(
-      nearest,
-      TohokuRegion.regionsByGroup(nearest.areaGroup),
-    );
+    _updateAutoRegionFromGps(nearest);
     _fetchRegionWeather(nearest);
   }
 
@@ -1023,21 +1047,8 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  /// 保存済みのカスタム地域一覧をSharedPreferencesから復元
-  Future<void> _loadCustomRegions() async {
-    final prefs = await SharedPreferences.getInstance();
-    final keys = prefs.getStringList(_prefKeyCustomRegions);
-    if (keys == null) return;
-    if (keys.isEmpty) {
-      if (!mounted) return;
-      setState(() {
-        _hasCustomRegionsSaved = true;
-        _customRegions = [];
-        _isCurrentLocationSelected = true;
-      });
-      return;
-    }
-
+  List<TohokuRegion> _decodeRegionList(List<String>? keys) {
+    if (keys == null || keys.isEmpty) return const [];
     final loaded = <TohokuRegion>[];
     for (final k in keys) {
       final region = TohokuRegion.fromKey(k);
@@ -1045,14 +1056,59 @@ class _HomeScreenState extends State<HomeScreen> {
         loaded.add(region);
       }
     }
-    if (loaded.isEmpty || !mounted) return;
+    return loaded;
+  }
 
-    final needsRegionSwitch = !loaded.contains(_selectedRegion);
+  /// 保存済みの自動／手動地域設定をSharedPreferencesから復元（v1からの移行にも対応）
+  Future<void> _loadCustomRegions() async {
+    final prefs = await SharedPreferences.getInstance();
+    final hasV2 = prefs.containsKey(_prefKeyAutoRegions) ||
+        prefs.containsKey(_prefKeyManualRegions) ||
+        prefs.containsKey(_prefKeyAutoRegionEnabled);
+
+    List<TohokuRegion> loadedAuto = const [];
+    List<TohokuRegion> loadedManual = const [];
+    bool loadedAutoEnabled = true;
+
+    if (hasV2) {
+      loadedAuto = _decodeRegionList(prefs.getStringList(_prefKeyAutoRegions));
+      loadedManual =
+          _decodeRegionList(prefs.getStringList(_prefKeyManualRegions));
+      loadedAutoEnabled = prefs.getBool(_prefKeyAutoRegionEnabled) ?? true;
+    } else if (prefs.containsKey(_prefKeyCustomRegions)) {
+      final legacy =
+          _decodeRegionList(prefs.getStringList(_prefKeyCustomRegions));
+      final migrated = RegionTabManager.migrateLegacyRegions(legacy);
+      loadedAuto = migrated.autoRegions;
+      loadedManual = migrated.manualRegions;
+      await _saveRegionPreferences(
+        autoRegions: loadedAuto,
+        manualRegions: loadedManual,
+        autoEnabled: loadedAutoEnabled,
+      );
+    } else {
+      _hasLoadedRegionPrefs = true;
+      return;
+    }
+
+    if (!mounted) return;
+    final visible = RegionTabManager.mergeVisibleRegions(
+      autoRegions: loadedAuto,
+      manualRegions: loadedManual,
+      autoEnabled: loadedAutoEnabled,
+    );
+    final needsRegionSwitch =
+        visible.isNotEmpty && !visible.contains(_selectedRegion);
+
     setState(() {
-      _hasCustomRegionsSaved = true;
-      _customRegions = loaded;
-      if (needsRegionSwitch) {
-        _selectedRegion = loaded.first;
+      _hasLoadedRegionPrefs = true;
+      _autoRegions = loadedAuto;
+      _manualRegions = loadedManual;
+      _autoRegionFollowEnabled = loadedAutoEnabled;
+      if (visible.isEmpty) {
+        _isCurrentLocationSelected = true;
+      } else if (needsRegionSwitch) {
+        _selectedRegion = visible.first;
         _mapCenterLatLng = LatLng(
           _selectedRegion.centerLat,
           _selectedRegion.centerLng,
@@ -1064,13 +1120,22 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  /// カスタム地域一覧をSharedPreferencesへ保存
-  Future<void> _saveCustomRegions(List<TohokuRegion> regions) async {
+  /// 自動・手動の地域設定をSharedPreferencesへ保存
+  Future<void> _saveRegionPreferences({
+    required List<TohokuRegion> autoRegions,
+    required List<TohokuRegion> manualRegions,
+    required bool autoEnabled,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
-      _prefKeyCustomRegions,
-      regions.map((r) => r.name).toList(),
+      _prefKeyAutoRegions,
+      autoRegions.map((r) => r.name).toList(),
     );
+    await prefs.setStringList(
+      _prefKeyManualRegions,
+      manualRegions.map((r) => r.name).toList(),
+    );
+    await prefs.setBool(_prefKeyAutoRegionEnabled, autoEnabled);
   }
 
   /// 左端の「現在地」ボタンをタップしたときのGPS取得＆現在地周辺検索
@@ -1091,14 +1156,12 @@ class _HomeScreenState extends State<HomeScreen> {
           _selectedRegion = nearest;
           _mapCenterLatLng = LatLng(loc.latitude, loc.longitude);
         });
-        await _autoRegisterRegionGroupIfNeeded(
-          nearest,
-          TohokuRegion.regionsByGroup(nearest.areaGroup),
-        );
+        await _updateAutoRegionFromGps(nearest);
       } else {
         setState(() {
           _mapCenterLatLng = LatLng(loc.latitude, loc.longitude);
         });
+        await _updateAutoRegionFromGps(null);
       }
       final weather = await WeatherService.fetchWeekendWeather(
         lat: loc.latitude,
@@ -1135,7 +1198,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// 「地域変更」ボタン押下時に表示する「よく行くお出かけ地域の設定」ボトムシート
   Future<void> _showCustomizeRegionsSheet() async {
-    final selectedSet = _customRegions.toSet();
+    bool tempAutoEnabled = _autoRegionFollowEnabled;
+    final selectedManualSet = _manualRegions.toSet();
 
     final presets = <MapEntry<String, List<TohokuRegion>>>[
       MapEntry('関東7都県', TohokuRegion.regionsByGroup('関東')),
@@ -1147,7 +1211,8 @@ class _HomeScreenState extends State<HomeScreen> {
       MapEntry('九州・沖縄', TohokuRegion.regionsByGroup('九州・沖縄')),
     ];
 
-    final savedList = await showModalBottomSheet<List<TohokuRegion>>(
+    final result = await showModalBottomSheet<
+        ({bool autoEnabled, List<TohokuRegion> manualRegions})>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -1158,9 +1223,12 @@ class _HomeScreenState extends State<HomeScreen> {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
             final colorScheme = Theme.of(ctx).colorScheme;
-            final orderedSelected = TohokuRegion.values
-                .where((r) => selectedSet.contains(r))
+            final orderedManual = TohokuRegion.values
+                .where((r) => selectedManualSet.contains(r))
                 .toList();
+            final autoSummary = _autoRegions.isEmpty
+                ? '現在地を取得すると、その地方の都道府県が自動で表示されます'
+                : '自動表示中: ${_autoRegions.map((r) => r.label).join('・')}（移動すると自動切替）';
 
             return DraggableScrollableSheet(
               initialChildSize: 0.78,
@@ -1187,7 +1255,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                                 SizedBox(height: 2),
                                 Text(
-                                  'ホーム画面のタブに並べる都道府県を自由に選べます（全国47都道府県対応）',
+                                  '現在地に連動する「自動枠」と、常に残る「手動追加枠」を分けて設定できます',
                                   style: TextStyle(fontSize: 12),
                                 ),
                               ],
@@ -1206,12 +1274,54 @@ class _HomeScreenState extends State<HomeScreen> {
                         controller: scrollController,
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
                         children: [
+                          Container(
+                            decoration: BoxDecoration(
+                              color: colorScheme.primaryContainer
+                                  .withValues(alpha: 0.25),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: colorScheme.outlineVariant,
+                              ),
+                            ),
+                            child: SwitchListTile(
+                              value: tempAutoEnabled,
+                              onChanged: (val) {
+                                setModalState(() {
+                                  tempAutoEnabled = val;
+                                });
+                              },
+                              title: const Text(
+                                '📍 GPSに合わせて現在地エリアを自動切替',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              subtitle: Text(
+                                autoSummary,
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 2,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
                           Text(
-                            '⚡ 地方セットで一括選択',
+                            '⭐ 手動で固定追加する地域（GPSが変わっても消えません）',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.bold,
                               color: colorScheme.primary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '旅行先やよく行く地域を下のボタンから固定追加できます（現在 ${orderedManual.length}件）',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: colorScheme.onSurfaceVariant,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -1221,7 +1331,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             children: presets.map((preset) {
                               return SafeActionChip(
                                 label: Text(
-                                  preset.key,
+                                  '+ ${preset.key}',
                                   style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
@@ -1232,23 +1342,13 @@ class _HomeScreenState extends State<HomeScreen> {
                                 visualDensity: VisualDensity.compact,
                                 onPressed: () {
                                   setModalState(() {
-                                    selectedSet
-                                      ..clear()
-                                      ..addAll(preset.value);
+                                    selectedManualSet.addAll(preset.value);
                                   });
                                 },
                               );
                             }).toList(),
                           ),
-                          const SizedBox(height: 16),
-                          Text(
-                            '📍 都道府県を個別に選ぶ（現在 ${orderedSelected.length}件選択中）',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 14),
                           ...TohokuRegion.allAreaGroups.map((group) {
                             final regions = TohokuRegion.regionsByGroup(group);
                             return Padding(
@@ -1270,7 +1370,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     runSpacing: 6,
                                     children: regions.map((region) {
                                       final isChecked =
-                                          selectedSet.contains(region);
+                                          selectedManualSet.contains(region);
                                       return SafeFilterChip(
                                         avatar: Text(
                                           region.icon,
@@ -1292,9 +1392,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                         onSelected: (selected) {
                                           setModalState(() {
                                             if (selected) {
-                                              selectedSet.add(region);
+                                              selectedManualSet.add(region);
                                             } else {
-                                              selectedSet.remove(region);
+                                              selectedManualSet.remove(region);
                                             }
                                           });
                                         },
@@ -1316,20 +1416,20 @@ class _HomeScreenState extends State<HomeScreen> {
                           TextButton(
                             onPressed: () {
                               setModalState(() {
-                                selectedSet.clear();
+                                selectedManualSet.clear();
                               });
                             },
-                            child: const Text('選択をクリア'),
+                            child: const Text('手動選択をクリア'),
                           ),
                           const Spacer(),
                           FilledButton.icon(
-                            onPressed: () =>
-                                Navigator.of(ctx).pop(orderedSelected),
+                            onPressed: () => Navigator.of(ctx).pop((
+                              autoEnabled: tempAutoEnabled,
+                              manualRegions: orderedManual,
+                            )),
                             icon: const Icon(Icons.check, size: 18),
                             label: Text(
-                              orderedSelected.isEmpty
-                                  ? '現在地のみで保存'
-                                  : '保存して反映（${orderedSelected.length}件）',
+                              '保存して反映（手動 ${orderedManual.length}件）',
                             ),
                           ),
                         ],
@@ -1344,20 +1444,36 @@ class _HomeScreenState extends State<HomeScreen> {
       },
     );
 
-    if (savedList == null || !mounted) return;
-    await _saveCustomRegions(savedList);
-    final selectedStillVisible = savedList.contains(_selectedRegion);
+    if (result == null || !mounted) return;
+    final wasAutoEnabled = _autoRegionFollowEnabled;
+    await _saveRegionPreferences(
+      autoRegions: _autoRegions,
+      manualRegions: result.manualRegions,
+      autoEnabled: result.autoEnabled,
+    );
     setState(() {
-      _hasCustomRegionsSaved = true;
-      _customRegions = savedList;
-      if (savedList.isEmpty) {
+      _hasLoadedRegionPrefs = true;
+      _autoRegionFollowEnabled = result.autoEnabled;
+      _manualRegions = result.manualRegions;
+      if (_visibleRegions.isEmpty) {
         _isCurrentLocationSelected = true;
       }
     });
-    if (savedList.isNotEmpty &&
-        !selectedStillVisible &&
+
+    if (!wasAutoEnabled && result.autoEnabled && _currentLocation != null) {
+      final loc = _currentLocation!;
+      final nearest = TohokuRegion.isInJapan(loc.latitude, loc.longitude)
+          ? TohokuRegion.nearestTo(loc.latitude, loc.longitude)
+          : null;
+      await _updateAutoRegionFromGps(nearest);
+    }
+
+    if (!mounted) return;
+    final visibleAfter = _visibleRegions;
+    if (visibleAfter.isNotEmpty &&
+        !visibleAfter.contains(_selectedRegion) &&
         !_isCurrentLocationSelected) {
-      await _selectRegionAndSearch(savedList.first);
+      await _selectRegionAndSearch(visibleAfter.first);
     }
   }
 
@@ -2722,7 +2838,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           onSelected: (_) => _selectCurrentLocationAndSearch(),
                         ),
                       ),
-                      ..._customRegions.map((region) {
+                      ..._visibleRegions.map((region) {
                         final isSelected =
                             !_isCurrentLocationSelected &&
                             _selectedRegion == region;

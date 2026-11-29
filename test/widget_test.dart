@@ -530,4 +530,51 @@ void main() {
     expect(savedSpot, isNotNull);
     expect(savedSpot!.visitedPhotos, [samplePhoto]);
   });
+
+  test('RegionTabManager: 自動エリア・手動固定の結合・重複除去・v1移行テスト', () {
+    final tohoku = TohokuRegion.regionsByGroup('東北');
+    final kanto = TohokuRegion.regionsByGroup('関東');
+
+    // 自動(東北) + 手動(沖縄, 宮城県=東北と重複) -> 重複なしで東北のあとに沖縄が並ぶ
+    final merged = RegionTabManager.mergeVisibleRegions(
+      autoRegions: tohoku,
+      manualRegions: const [TohokuRegion.okinawa, TohokuRegion.miyagi],
+      autoEnabled: true,
+    );
+    expect(merged.length, tohoku.length + 1);
+    expect(merged.last, TohokuRegion.okinawa);
+
+    // GPSで別地方(関東)へ移動しても手動固定(沖縄)はそのまま残る
+    final moved = RegionTabManager.mergeVisibleRegions(
+      autoRegions: kanto,
+      manualRegions: const [TohokuRegion.okinawa],
+      autoEnabled: true,
+    );
+    expect(moved.contains(TohokuRegion.tokyo), isTrue);
+    expect(moved.contains(TohokuRegion.miyagi), isFalse);
+    expect(moved.contains(TohokuRegion.okinawa), isTrue);
+
+    // 自動追従OFF時は手動のみ表示される
+    final manualOnly = RegionTabManager.mergeVisibleRegions(
+      autoRegions: kanto,
+      manualRegions: const [TohokuRegion.okinawa],
+      autoEnabled: false,
+    );
+    expect(manualOnly, const [TohokuRegion.okinawa]);
+
+    // 旧v1保存が単一地方セット(東北6県)なら自動枠へ移行
+    final migratedAuto = RegionTabManager.migrateLegacyRegions(tohoku);
+    expect(migratedAuto.autoRegions.length, tohoku.length);
+    expect(migratedAuto.manualRegions, isEmpty);
+
+    // 旧v1保存がカスタム複数選択(宮城+沖縄)なら手動枠へ移行
+    final migratedManual = RegionTabManager.migrateLegacyRegions(
+      const [TohokuRegion.miyagi, TohokuRegion.okinawa],
+    );
+    expect(migratedManual.autoRegions, isEmpty);
+    expect(
+      migratedManual.manualRegions,
+      const [TohokuRegion.miyagi, TohokuRegion.okinawa],
+    );
+  });
 }
