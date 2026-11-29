@@ -577,4 +577,16 @@ void main() {
       const [TohokuRegion.miyagi, TohokuRegion.okinawa],
     );
   });
+
+  test('距離優先クエリが地名を含まない純粋なカテゴリ検索語になっているかテスト', () {
+    for (final cat in [null, ...SpotCategory.values]) {
+      final q = GeminiOutingService.buildPureDistanceQueryForTesting(cat);
+      expect(q.trim().isNotEmpty, isTrue);
+      expect(q.contains('エリア'), isFalse);
+      expect(q.contains('仙台'), isFalse);
+      expect(q.contains('東京'), isFalse);
+    }
+    final defaultQ = GeminiOutingService.buildPureDistanceQueryForTesting(null);
+    expect(defaultQ.contains('ランチ'), isFalse);
+  });
 }

@@ -415,8 +415,29 @@ class _HomeScreenState extends State<HomeScreen> {
           _selectedMapSpot = _filteredSpots.first;
         }
       });
+      final target = _resolveCurrentMapTarget();
+      _mapCenterLatLng = target;
+      if (_mapController != null) {
+        _mapController!.moveCamera(CameraUpdate.newLatLngZoom(target, 11.5));
+      }
       _fetchCoupleAiInsight();
     }
+  }
+
+  /// 現在の表示条件に応じてドライブ地図が指すべき最新座標を解決する
+  LatLng _resolveCurrentMapTarget() {
+    final visible = _filteredSpots;
+    if (_selectedMapSpot != null &&
+        visible.any((s) => s.id == _selectedMapSpot!.id)) {
+      return LatLng(_selectedMapSpot!.latitude, _selectedMapSpot!.longitude);
+    }
+    if (visible.isNotEmpty) {
+      return LatLng(visible.first.latitude, visible.first.longitude);
+    }
+    if (_currentLocation != null) {
+      return LatLng(_currentLocation!.latitude, _currentLocation!.longitude);
+    }
+    return _mapCenterLatLng;
   }
 
   /// GPS現在地を取得し、各スポットまでの距離・所要時間を自動再計算
@@ -1764,6 +1785,11 @@ class _HomeScreenState extends State<HomeScreen> {
         _scrollToSpotInList(_selectedMapSpot!);
       }
     });
+    final target = _resolveCurrentMapTarget();
+    _mapCenterLatLng = target;
+    if (_mapController != null && !keepAnchorSpot) {
+      _mapController!.animateCamera(CameraUpdate.newLatLngZoom(target, 11.5));
+    }
   }
 
   /// ドライブ地図下部のスポット一覧カードを該当位置へスムーズに横スクロール
@@ -2407,11 +2433,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final target = index.clamp(0, 3);
     if (target == _currentTabIndex) return;
     setState(() => _currentTabIndex = target);
-    if (target == 1 && _selectedMapSpot != null && _mapController != null) {
+    if (target == 1 && _mapController != null) {
+      final mapTarget = _resolveCurrentMapTarget();
+      _mapCenterLatLng = mapTarget;
       _mapController!.animateCamera(
-        CameraUpdate.newLatLng(
-          LatLng(_selectedMapSpot!.latitude, _selectedMapSpot!.longitude),
-        ),
+        CameraUpdate.newLatLng(mapTarget),
       );
     } else if (target == 2 || target == 3) {
       _triggerCloudSync();
@@ -4023,6 +4049,12 @@ class _HomeScreenState extends State<HomeScreen> {
           },
           onMapCreated: (controller) {
             _mapController = controller;
+            final target = _resolveCurrentMapTarget();
+            _mapCenterLatLng = target;
+            controller.moveCamera(CameraUpdate.newLatLngZoom(target, 11.5));
+            if (_currentLocation != null) {
+              _hasMovedMapToUserLocation = true;
+            }
           },
         ),
 

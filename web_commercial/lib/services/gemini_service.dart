@@ -902,13 +902,39 @@ class GeminiOutingService {
         if (rawQuery.isNotEmpty) {
           return [
             '$rawQuery 周辺 観光 お出かけ スポット',
-            '$rawQuery 周辺 ランチ グルメ 名所',
+            '$rawQuery 周辺 公園 屋内施設 名所',
           ];
         }
         return [
-          '$queryPrefix 大型公園 科学館 水族館 遊び場 家族',
-          '$queryPrefix 観光スポット 名所 道の駅 人気ランチ',
+          '$queryPrefix 大型公園 科学館 水族館 遊び場',
+          '$queryPrefix 観光スポット 名所 展望台 道の駅',
         ];
+    }
+  }
+
+  /// rankPreference: "DISTANCE" 時に地名を含めない純粋カテゴリ検索語を返す
+  static String buildPureDistanceQueryForTesting(SpotCategory? category) =>
+      _buildPureDistanceQuery(category);
+
+  static String _buildPureDistanceQuery(SpotCategory? category) {
+    switch (category) {
+      case SpotCategory.dining:
+      case SpotCategory.gourmet:
+        return 'ランチ 食事処 レストラン 食堂 カフェ';
+      case SpotCategory.tourism:
+        return '観光スポット 名所 展望台 道の駅';
+      case SpotCategory.park:
+        return '大型公園 総合公園 運動公園 広場';
+      case SpotCategory.smallPark:
+        return '公園 児童公園 緑地 広場';
+      case SpotCategory.indoor:
+        return '科学館 博物館 水族館 美術館 屋内遊び場';
+      case SpotCategory.onsen:
+        return '日帰り温泉 温泉 スーパー銭湯 銭湯';
+      case SpotCategory.sightseeing:
+        return '神社 寺院 仏閣';
+      default:
+        return '観光スポット 大きな公園 屋内遊び場 博物館';
     }
   }
 
@@ -964,26 +990,43 @@ class GeminiOutingService {
         ? (isMapSearch ? 12000.0 : 25000.0)
         : (isMapSearch ? 22000.0 : 48000.0);
 
-    final queryTasks = <(SpotCategory?, String)>[];
-    if (effectiveCategories.isEmpty) {
-      for (final q in _buildCategorySearchQueries(
-        null,
+    // 現在地検索・地図周辺検索かつ具体キーワードなし時は、距離優先（地名なし純粋カテゴリ）のみを実行し、
+    // 「すべて」（カテゴリ未選択）時はランチを除いた3ジャンル（観光地・大きな公園・屋内スポット）を
+    // 各10件ずつ並列取得して公園偏りを防ぐ
+    final useDistanceFirst =
+        isMapSearch && specificKeyword.isEmpty && externalArea == null;
+    final queryTasks = <(SpotCategory?, String, bool, int)>[];
+    void addCategoryQueries(SpotCategory? cat) {
+      if (useDistanceFirst) {
+        if (cat == null) {
+          for (final c in const [
+            SpotCategory.tourism,
+            SpotCategory.park,
+            SpotCategory.indoor,
+          ]) {
+            queryTasks.add((c, _buildPureDistanceQuery(c), true, 10));
+          }
+          return;
+        }
+        queryTasks.add((cat, _buildPureDistanceQuery(cat), true, 20));
+        return;
+      }
+      final rawQueries = _buildCategorySearchQueries(
+        cat,
         specificKeyword: specificKeyword,
         queryPrefix: queryPrefix,
         rawQuery: query,
-      )) {
-        queryTasks.add((null, q));
+      );
+      for (final q in rawQueries) {
+        queryTasks.add((cat, q, false, 20));
       }
+    }
+
+    if (effectiveCategories.isEmpty) {
+      addCategoryQueries(null);
     } else {
       for (final cat in effectiveCategories) {
-        for (final q in _buildCategorySearchQueries(
-          cat,
-          specificKeyword: specificKeyword,
-          queryPrefix: queryPrefix,
-          rawQuery: query,
-        )) {
-          queryTasks.add((cat, q));
-        }
+        addCategoryQueries(cat);
       }
     }
 
@@ -992,8 +1035,11 @@ class GeminiOutingService {
       final reqBody = <String, dynamic>{
         'textQuery': task.$2,
         'languageCode': 'ja',
-        'maxResultCount': 20,
+        'maxResultCount': task.$4,
       };
+      if (task.$3) {
+        reqBody['rankPreference'] = 'DISTANCE';
+      }
       // 具体的な地名・目的地キーワード（例：「山寺」）が入力されていない通常エリア検索、または地図中心検索のときのみ locationBias を付与
       if (isMapSearch || (externalArea == null && specificKeyword.isEmpty)) {
         reqBody['locationBias'] = {
@@ -1198,11 +1244,11 @@ class GeminiOutingService {
       if (editorial != null && editorial.isNotEmpty) {
         points.add(editorial);
       } else {
-        points.add('${category.icon} ${category.label}として家族や夫婦のお出かけに人気のスポット');
+        points.add('${category.icon} ${category.label}として週末のお出かけに人気のスポット');
       }
       points.add('📍 エリア: $rawAddress（$parkingLabel）');
       if (raw['goodForChildren'] == true) {
-        points.add('🧒 小学生・お子様連れファミリーにもおすすめのスポット');
+        points.add('✨ 子ども連れやグループでも楽しみやすいスポット');
       } else {
         points.add('🕒 $scheduleLabel ｜ 周辺の観光やグルメ巡りにも好アクセス');
       }
@@ -1314,7 +1360,7 @@ class GeminiOutingService {
         return da.compareTo(db);
       });
     } else {
-      aggregatedSpots.sort((a, b) => a.driveMinutes.compareTo(b.driveMinutes));
+      aggregatedSpots.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
     }
 
     final genreLabel = effectiveCategories.isNotEmpty
@@ -1615,7 +1661,7 @@ $candidateListText
           .toList();
     }
 
-    spots.sort((a, b) => a.driveMinutes.compareTo(b.driveMinutes));
+    spots.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
 
     final label = effectiveCategories.isNotEmpty
         ? effectiveCategories.map((c) => c.label).join('・')
