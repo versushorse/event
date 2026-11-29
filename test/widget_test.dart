@@ -447,4 +447,46 @@ void main() {
     // 大阪市付近 -> 大阪府
     expect(TohokuRegion.nearestTo(34.6937, 135.5023), TohokuRegion.osaka);
   });
+
+  test('RegionTabManager: 自動エリア・手動固定の結合・重複除去・v1移行テスト', () {
+    final tohoku = TohokuRegion.regionsByGroup('東北');
+    final kanto = TohokuRegion.regionsByGroup('関東');
+
+    final merged = RegionTabManager.mergeVisibleRegions(
+      autoRegions: tohoku,
+      manualRegions: const [TohokuRegion.okinawa, TohokuRegion.miyagi],
+      autoEnabled: true,
+    );
+    expect(merged.length, tohoku.length + 1);
+    expect(merged.last, TohokuRegion.okinawa);
+
+    final moved = RegionTabManager.mergeVisibleRegions(
+      autoRegions: kanto,
+      manualRegions: const [TohokuRegion.okinawa],
+      autoEnabled: true,
+    );
+    expect(moved.contains(TohokuRegion.tokyo), isTrue);
+    expect(moved.contains(TohokuRegion.miyagi), isFalse);
+    expect(moved.contains(TohokuRegion.okinawa), isTrue);
+
+    final manualOnly = RegionTabManager.mergeVisibleRegions(
+      autoRegions: kanto,
+      manualRegions: const [TohokuRegion.okinawa],
+      autoEnabled: false,
+    );
+    expect(manualOnly, const [TohokuRegion.okinawa]);
+
+    final migratedAuto = RegionTabManager.migrateLegacyRegions(tohoku);
+    expect(migratedAuto.autoRegions.length, tohoku.length);
+    expect(migratedAuto.manualRegions, isEmpty);
+
+    final migratedManual = RegionTabManager.migrateLegacyRegions(
+      const [TohokuRegion.miyagi, TohokuRegion.okinawa],
+    );
+    expect(migratedManual.autoRegions, isEmpty);
+    expect(
+      migratedManual.manualRegions,
+      const [TohokuRegion.miyagi, TohokuRegion.okinawa],
+    );
+  });
 }

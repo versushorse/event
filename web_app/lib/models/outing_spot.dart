@@ -131,6 +131,55 @@ enum TohokuRegion {
     }
     return best;
   }
+
+  /// 指定座標が日本国内（おおよその緯度経度範囲内）かを判定
+  static bool isInJapan(double lat, double lng) {
+    return lat >= 24.0 && lat <= 46.0 && lng >= 122.0 && lng <= 154.0;
+  }
+}
+
+/// 地域タブの「自動（GPS追従）」枠と「手動（固定）」枠の結合・移行ヘルパー
+class RegionTabManager {
+  /// 自動エリアと手動エリアを重複なく結合して表示順リストを返す
+  static List<TohokuRegion> mergeVisibleRegions({
+    required List<TohokuRegion> autoRegions,
+    required List<TohokuRegion> manualRegions,
+    required bool autoEnabled,
+  }) {
+    final merged = <TohokuRegion>[];
+    if (autoEnabled) {
+      for (final r in autoRegions) {
+        if (!merged.contains(r)) {
+          merged.add(r);
+        }
+      }
+    }
+    for (final r in manualRegions) {
+      if (!merged.contains(r)) {
+        merged.add(r);
+      }
+    }
+    return merged;
+  }
+
+  /// 旧保存形式（単一リスト）から自動枠／手動枠へ移行する
+  static ({List<TohokuRegion> autoRegions, List<TohokuRegion> manualRegions})
+      migrateLegacyRegions(List<TohokuRegion> legacy) {
+    if (legacy.isEmpty) {
+      return (autoRegions: const [], manualRegions: const []);
+    }
+    final groupRegions = TohokuRegion.regionsByGroup(legacy.first.areaGroup);
+    final legacySet = legacy.toSet();
+    final groupSet = groupRegions.toSet();
+    if (legacySet.length == groupSet.length &&
+        legacySet.containsAll(groupSet)) {
+      return (autoRegions: groupRegions, manualRegions: const []);
+    }
+    return (
+      autoRegions: const [],
+      manualRegions: List<TohokuRegion>.from(legacy),
+    );
+  }
 }
 
 /// スポットのジャンル（ユーザー指定の優先順）
