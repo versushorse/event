@@ -52,9 +52,8 @@ class _HomeScreenState extends State<HomeScreen> {
   static const String _prefKeyManualRegions = 'manual_favorite_regions_v2';
   static const String _prefKeyAutoRegionEnabled = 'auto_gps_region_enabled_v2';
 
-  /// GPS現在地に応じて自動で切り替わる地方エリアのタブ一覧（初期値：東北6県）
-  List<TohokuRegion> _autoRegions =
-      List<TohokuRegion>.from(TohokuRegion.defaultTohokuRegions);
+  /// GPS現在地に応じて自動で切り替わる地方エリアのタブ一覧（GPS取得後に自動設定）
+  List<TohokuRegion> _autoRegions = [];
 
   /// ユーザーが「地域変更」から手動で固定追加した都道府県一覧（GPS移動でも維持）
   List<TohokuRegion> _manualRegions = [];
@@ -72,8 +71,8 @@ class _HomeScreenState extends State<HomeScreen> {
         autoEnabled: _autoRegionFollowEnabled,
       );
 
-  /// 左端の「現在地」ボタンが選択されているか
-  bool _isCurrentLocationSelected = false;
+  /// 左端の「現在地」ボタンが選択されているか（初回デフォルトON）
+  bool _isCurrentLocationSelected = true;
 
   /// 選択中の地域タブ（デフォルト：宮城県）
   TohokuRegion _selectedRegion = TohokuRegion.miyagi;
@@ -92,8 +91,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// 期間選択の状態ラベル（'直近の週末', '来週末', '期間指定'）
   String _dateRangePresetLabel = '直近の週末';
 
-  /// 選択中の種別フィルタ
-  SpotCategory? _selectedCategory;
+  /// 選択中の種別フィルタ（プライベート版はデフォルトで期間限定イベント）
+  SpotCategory? _selectedCategory = SpotCategory.event;
 
   /// 選択中のタイプタグフィルタ
   SpotTag? _selectedTag;
@@ -220,7 +219,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _selectedMapSpot = _allSpots.first;
     final dateText = GeminiOutingService.formatDateRange(_targetDateRange);
     _aiSummaryComment =
-        '🎪 【${_selectedRegion.label}】直近の週末（$dateText）開催イベントや、定番お出かけスポットを表示しています！';
+        '🎪 【$_activeAreaLabel】直近の週末（$dateText）開催の期間限定イベントを取得しています...';
     _loadCustomRegions();
     _loadPackingList();
     _initCoupleSync();
@@ -282,6 +281,7 @@ class _HomeScreenState extends State<HomeScreen> {
         : TohokuRegion.regionsByGroup(nearest.areaGroup);
     if (_sameRegionList(_autoRegions, nextAuto)) return;
 
+    final wasEmpty = _autoRegions.isEmpty;
     await _saveRegionPreferences(
       autoRegions: nextAuto,
       manualRegions: _manualRegions,
@@ -299,11 +299,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (nearest != null && nextAuto.isNotEmpty) {
       final regionNames = nextAuto.map((r) => r.label).join('・');
+      final message = wasEmpty
+          ? '📍 現在地（${nearest.label}）に合わせて、${nearest.areaGroup}エリア（$regionNames）を地域タブに自動設定しました！（地域変更から手動追加・OFFも可能）'
+          : '📍 現在地（${nearest.label}）に合わせて、自動エリアを${nearest.areaGroup}（$regionNames）に切り替えました！${_manualRegions.isNotEmpty ? '（手動追加した地域はそのまま残っています）' : ''}';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            '📍 現在地（${nearest.label}）に合わせて、自動エリアを${nearest.areaGroup}（$regionNames）に切り替えました！${_manualRegions.isNotEmpty ? '（手動追加した地域はそのまま残っています）' : ''}',
-          ),
+          content: Text(message),
           duration: const Duration(seconds: 5),
           showCloseIcon: true,
         ),
@@ -354,48 +355,85 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  /// 初回起動時に選択地域（宮城県）の直近週末イベント＆代表スポットを自動取得
+  /// 初回起動時に現在地・選択地域の直近週末イベントを自動取得
   Future<void> _autoFetchInitialSpotsOnce(LocationResult? loc) async {
     if (_hasAutoFetchedSpots) return;
     _hasAutoFetchedSpots = true;
-
-    final result = await GeminiOutingService.searchWithAi(
-      query: '',
-      departureArea: loc?.label ?? _departureArea,
-      currentSpots: _allSpots,
-      userLat: loc?.latitude,
-      userLng: loc?.longitude,
-      selectedRegion: _selectedRegion,
-      targetDateRange: _targetDateRange,
-      targetCategory: null,
-    );
-    if (!mounted) return;
-    if (result.spots.isNotEmpty) {
-      setState(() {
-        final favMap = {for (final f in _favoriteSpots) f.id: f};
-        _allSpots = result.spots.map((s) {
-          if (favMap.containsKey(s.id)) {
-            final fav = favMap[s.id]!;
-            return s.copyWith(
-              isFavorite: true,
-              pickedBy: fav.pickedBy,
-              coupleNote: fav.coupleNote,
-            );
-          }
-          return s;
-        }).toList();
-        for (final fav in favMap.values) {
-          if (!_allSpots.any((s) => s.id == fav.id)) {
-            _allSpots.add(fav);
-          }
-        }
-        _aiSummaryComment = result.aiSummaryComment;
-        if (_filteredSpots.isNotEmpty) {
-          _selectedMapSpot = _filteredSpots.first;
-        }
-      });
-      _fetchCoupleAiInsight();
+    if (mounted) {
+      setState(() => _isSearchingAi = true);
     }
+
+    try {
+      final result = await GeminiOutingService.searchWithAi(
+        query: '',
+        departureArea: loc?.label ?? _departureArea,
+        currentSpots: _allSpots,
+        userLat: loc?.latitude,
+        userLng: loc?.longitude,
+        selectedRegion: _selectedRegion,
+        targetDateRange: _targetDateRange,
+        targetCategory: _selectedCategory,
+        searchCenterLat:
+            _isCurrentLocationSelected ? loc?.latitude : null,
+        searchCenterLng:
+            _isCurrentLocationSelected ? loc?.longitude : null,
+        mapCenterLabel:
+            _isCurrentLocationSelected ? loc?.label : null,
+      );
+      if (!mounted) return;
+      if (result.spots.isNotEmpty) {
+        setState(() {
+          _isSearchingAi = false;
+          final favMap = {for (final f in _favoriteSpots) f.id: f};
+          _allSpots = result.spots.map((s) {
+            if (favMap.containsKey(s.id)) {
+              final fav = favMap[s.id]!;
+              return s.copyWith(
+                isFavorite: true,
+                pickedBy: fav.pickedBy,
+                coupleNote: fav.coupleNote,
+              );
+            }
+            return s;
+          }).toList();
+          for (final fav in favMap.values) {
+            if (!_allSpots.any((s) => s.id == fav.id)) {
+              _allSpots.add(fav);
+            }
+          }
+          _aiSummaryComment = result.aiSummaryComment;
+          if (_filteredSpots.isNotEmpty) {
+            _selectedMapSpot = _filteredSpots.first;
+          }
+        });
+        final target = _resolveCurrentMapTarget();
+        _mapCenterLatLng = target;
+        if (_mapController != null) {
+          _mapController!.moveCamera(CameraUpdate.newLatLngZoom(target, 11.5));
+        }
+        _fetchCoupleAiInsight();
+      }
+    } finally {
+      if (mounted && _isSearchingAi) {
+        setState(() => _isSearchingAi = false);
+      }
+    }
+  }
+
+  /// 現在の表示条件に応じてドライブ地図が指すべき最新座標を解決する
+  LatLng _resolveCurrentMapTarget() {
+    final visible = _filteredSpots;
+    if (_selectedMapSpot != null &&
+        visible.any((s) => s.id == _selectedMapSpot!.id)) {
+      return LatLng(_selectedMapSpot!.latitude, _selectedMapSpot!.longitude);
+    }
+    if (visible.isNotEmpty) {
+      return LatLng(visible.first.latitude, visible.first.longitude);
+    }
+    if (_currentLocation != null) {
+      return LatLng(_currentLocation!.latitude, _currentLocation!.longitude);
+    }
+    return _mapCenterLatLng;
   }
 
   /// GPS現在地を取得し、各スポットまでの距離・所要時間を自動再計算
@@ -690,8 +728,7 @@ class _HomeScreenState extends State<HomeScreen> {
         prefs.containsKey(_prefKeyManualRegions) ||
         prefs.containsKey(_prefKeyAutoRegionEnabled);
 
-    List<TohokuRegion> loadedAuto =
-        List<TohokuRegion>.from(TohokuRegion.defaultTohokuRegions);
+    List<TohokuRegion> loadedAuto = const [];
     List<TohokuRegion> loadedManual = const [];
     bool loadedAutoEnabled = true;
 
@@ -732,7 +769,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _autoRegionFollowEnabled = loadedAutoEnabled;
       if (visible.isEmpty) {
         _isCurrentLocationSelected = true;
-      } else if (needsRegionSwitch) {
+      } else if (!_isCurrentLocationSelected && needsRegionSwitch) {
         _selectedRegion = visible.first;
         _mapCenterLatLng = LatLng(
           _selectedRegion.centerLat,
@@ -1395,6 +1432,11 @@ class _HomeScreenState extends State<HomeScreen> {
         _scrollToSpotInList(_selectedMapSpot!);
       }
     });
+    final target = _resolveCurrentMapTarget();
+    _mapCenterLatLng = target;
+    if (_mapController != null && !keepAnchorSpot) {
+      _mapController!.animateCamera(CameraUpdate.newLatLngZoom(target, 11.5));
+    }
   }
 
   /// ドライブ地図下部のスポット一覧カードを該当位置へスムーズに横スクロール
@@ -2049,11 +2091,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final target = index.clamp(0, 3);
     if (target == _currentTabIndex) return;
     setState(() => _currentTabIndex = target);
-    if (target == 1 && _selectedMapSpot != null && _mapController != null) {
+    if (target == 1 && _mapController != null) {
+      final mapTarget = _resolveCurrentMapTarget();
+      _mapCenterLatLng = mapTarget;
       _mapController!.animateCamera(
-        CameraUpdate.newLatLng(
-          LatLng(_selectedMapSpot!.latitude, _selectedMapSpot!.longitude),
-        ),
+        CameraUpdate.newLatLng(mapTarget),
       );
     } else if (target == 2 || target == 3) {
       _triggerCloudSync();
@@ -2647,28 +2689,37 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.search_off,
-                        size: 48, color: colorScheme.outline),
-                    const SizedBox(height: 8),
-                    const Text('条件に合うスポットが見つかりませんでした'),
-                    const SizedBox(height: 8),
-                    OutlinedButton(
-                      onPressed: () {
-                        setState(() {
-                          _selectedCategory = null;
-                          _selectedTag = null;
-                          _activeSearchResultIds = null;
-                          _searchController.clear();
-                        });
-                        _selectGenreAndSearch(null);
-                      },
-                      child: const Text('条件をリセットする'),
-                    ),
-                  ],
-                ),
+                child: _isSearchingAi
+                    ? const Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircularProgressIndicator(),
+                          SizedBox(height: 12),
+                          Text('現在地周辺の期間限定イベントを検索しています...'),
+                        ],
+                      )
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.search_off,
+                              size: 48, color: colorScheme.outline),
+                          const SizedBox(height: 8),
+                          const Text('条件に合うスポットが見つかりませんでした'),
+                          const SizedBox(height: 8),
+                          OutlinedButton(
+                            onPressed: () {
+                              setState(() {
+                                _selectedCategory = null;
+                                _selectedTag = null;
+                                _activeSearchResultIds = null;
+                                _searchController.clear();
+                              });
+                              _selectGenreAndSearch(null);
+                            },
+                            child: const Text('条件をリセットする'),
+                          ),
+                        ],
+                      ),
               ),
             ),
           )
@@ -3527,6 +3578,12 @@ class _HomeScreenState extends State<HomeScreen> {
           },
           onMapCreated: (controller) {
             _mapController = controller;
+            final target = _resolveCurrentMapTarget();
+            _mapCenterLatLng = target;
+            controller.moveCamera(CameraUpdate.newLatLngZoom(target, 11.5));
+            if (_currentLocation != null) {
+              _hasMovedMapToUserLocation = true;
+            }
           },
         ),
 

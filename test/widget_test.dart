@@ -17,17 +17,14 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('週末お出かけナビのホーム画面・東北6県タブ・ジャンルボタンが表示されるかテスト',
+  testWidgets('週末お出かけナビのホーム画面・現在地＆期間限定イベント初期状態・ジャンルボタンが表示されるかテスト',
       (WidgetTester tester) async {
     await tester.pumpWidget(const WeekendOutingApp());
     await tester.pumpAndSettle();
 
-    // アプリタイトルと現在地・東北地域タブ・地域変更・ジャンルボタンが表示されていることを確認
+    // アプリタイトルと現在地・地域変更・ジャンルボタンが表示されていることを確認
     expect(find.text('週末どこ行く？AIナビ'), findsOneWidget);
     expect(find.text('現在地'), findsOneWidget);
-    expect(find.text('宮城県'), findsWidgets);
-    expect(find.text('山形県'), findsWidgets);
-    expect(find.text('岩手県'), findsWidgets);
     expect(find.text('地域変更'), findsOneWidget);
     expect(find.text('期間限定イベント'), findsWidgets);
     expect(find.text('地元グルメ・食事処'), findsWidgets);
@@ -488,5 +485,17 @@ void main() {
       migratedManual.manualRegions,
       const [TohokuRegion.miyagi, TohokuRegion.okinawa],
     );
+  });
+
+  test('距離優先クエリが地名・ランチを含まない純粋なカテゴリ検索語になっているかテスト', () {
+    for (final cat in [null, ...SpotCategory.values]) {
+      final q = GeminiOutingService.buildPureDistanceQueryForTesting(cat);
+      expect(q.trim().isNotEmpty, isTrue);
+      expect(q.contains('エリア'), isFalse);
+      expect(q.contains('仙台'), isFalse);
+      expect(q.contains('東京'), isFalse);
+    }
+    final defaultQ = GeminiOutingService.buildPureDistanceQueryForTesting(null);
+    expect(defaultQ.contains('ランチ'), isFalse);
   });
 }
