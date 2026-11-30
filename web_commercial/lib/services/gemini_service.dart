@@ -438,12 +438,31 @@ class GeminiOutingService {
     final SpotCategory? singleCategory =
         effectiveCategories.length == 1 ? effectiveCategories.first : null;
 
-    // フリーワードに東北以外の都道府県名や具体的な地名が含まれているか判定
-    final externalArea = _detectExternalAreaInQuery(cleanQuery);
-    final isMapAreaSearch = searchCenterLat != null && searchCenterLng != null;
+    // フリーワードに全国の都道府県名や主要観光地が含まれているか判定（含まれていれば現在地縛りを解除）
+    final queryRegion = _detectQueryRegion(cleanQuery);
+    final externalArea = queryRegion != null
+        ? _ExternalAreaTarget(
+            queryRegion.label,
+            queryRegion.centerLat,
+            queryRegion.centerLng,
+          )
+        : null;
+    final double? effectiveSearchCenterLat =
+        queryRegion != null ? null : searchCenterLat;
+    final double? effectiveSearchCenterLng =
+        queryRegion != null ? null : searchCenterLng;
+    final String? effectiveMapCenterLabel =
+        queryRegion != null ? null : mapCenterLabel;
+    final TohokuRegion effectiveSelectedRegion = queryRegion ?? selectedRegion;
+    final isMapAreaSearch =
+        effectiveSearchCenterLat != null && effectiveSearchCenterLng != null;
     final areaDisplayLabel = isMapAreaSearch
-        ? (mapCenterLabel ?? _guessPrefectureOrCityName(searchCenterLat, searchCenterLng))
-        : (externalArea?.prefName ?? selectedRegion.label);
+        ? (effectiveMapCenterLabel ??
+            _guessPrefectureOrCityName(
+              effectiveSearchCenterLat,
+              effectiveSearchCenterLng,
+            ))
+        : (externalArea?.prefName ?? effectiveSelectedRegion.label);
 
     // =========================================================================
     // 商用版メイン検索エンジン：
@@ -455,14 +474,14 @@ class GeminiOutingService {
         final placesResult = await _callGooglePlacesLiveSearch(
           mapsApiKey: mapsKey,
           query: cleanQuery,
-          selectedRegion: selectedRegion,
+          selectedRegion: effectiveSelectedRegion,
           externalArea: externalArea,
           targetDateRange: effectiveDateRange,
           userLat: userLat,
           userLng: userLng,
-          searchCenterLat: searchCenterLat,
-          searchCenterLng: searchCenterLng,
-          mapCenterLabel: mapCenterLabel,
+          searchCenterLat: effectiveSearchCenterLat,
+          searchCenterLng: effectiveSearchCenterLng,
+          mapCenterLabel: effectiveMapCenterLabel,
           targetCategory: singleCategory,
           targetCategories: effectiveCategories,
         );
@@ -611,62 +630,103 @@ class GeminiOutingService {
     return null;
   }
 
-  /// フリーワード内に東北以外の都道府県・主要観光地が含まれているか検出する
-  static _ExternalAreaTarget? _detectExternalAreaInQuery(String query) {
-    if (query.isEmpty) return null;
-    const externalAreas = <_ExternalAreaTarget>[
-      _ExternalAreaTarget('北海道', 43.0642, 141.3469, ['北海道', '札幌', '函館', '小樽', '旭川', '富良野']),
-      _ExternalAreaTarget('茨城県', 36.3418, 140.4468, ['茨城', '水戸', 'つくば', '大洗', 'ひたちなか', '笠間']),
-      _ExternalAreaTarget('栃木県', 36.5658, 139.8836, ['栃木', '宇都宮', '那須', '日光', '鬼怒川', '佐野', '益子']),
-      _ExternalAreaTarget('群馬県', 36.3907, 139.0604, ['群馬', '高崎', '前橋', '草津', '伊香保', 'みなかみ', '軽井沢']),
-      _ExternalAreaTarget('埼玉県', 35.8569, 139.6489, ['埼玉', 'さいたま', '川越', '秩父', '長瀞', '越谷']),
-      _ExternalAreaTarget('千葉県', 35.6051, 140.1233, ['千葉', '幕張', '浦安', '舞浜', '成田', '木更津', '房総', '銚子']),
-      _ExternalAreaTarget('東京都', 35.6812, 139.7671, ['東京', '新宿', '渋谷', 'お台場', '浅草', '上野', '池袋', '立川', '八王子']),
-      _ExternalAreaTarget('神奈川県', 35.4478, 139.6425, ['神奈川', '横浜', '鎌倉', '箱根', '江ノ島', '川崎', '小田原', 'みなとみらい']),
-      _ExternalAreaTarget('新潟県', 37.9026, 139.0232, ['新潟', '長岡', '越後湯沢', '苗場', '村上', '佐渡', '上越']),
-      _ExternalAreaTarget('山梨県', 35.6642, 138.5684, ['山梨', '甲府', '河口湖', '富士急', '八ヶ岳', '清里']),
-      _ExternalAreaTarget('長野県', 36.6513, 138.1810, ['長野', '松本', '上高地', '諏訪', '白馬', '善光寺']),
-      _ExternalAreaTarget('静岡県', 34.9769, 138.3831, ['静岡', '熱海', '伊豆', '浜松', '御殿場', '富士宮']),
-      _ExternalAreaTarget('愛知県', 35.1802, 136.9066, ['愛知', '名古屋', 'ジブリパーク', 'レゴランド', '犬山', '岡崎']),
-      _ExternalAreaTarget('石川県', 36.5947, 136.6256, ['石川', '金沢', '加賀', '能登']),
-      _ExternalAreaTarget('京都府', 35.0212, 135.7556, ['京都', '嵐山', '祇園', '宇治']),
-      _ExternalAreaTarget('大阪府', 34.6863, 135.5200, ['大阪', '梅田', '難波', 'USJ', 'ユニバ']),
-      _ExternalAreaTarget('兵庫県', 34.6913, 135.1830, ['兵庫', '神戸', '有馬', '姫路', '淡路島']),
-      _ExternalAreaTarget('福岡県', 33.6064, 130.4183, ['福岡', '博多', '天神', '太宰府', '糸島']),
-      _ExternalAreaTarget('沖縄県', 26.2124, 127.6809, ['沖縄', '那覇', '美ら海', '恩納村', '石垣島', '宮古島']),
-    ];
+  static const Map<TohokuRegion, List<String>> _regionKeywordMap = {
+    TohokuRegion.miyagi: [
+      '仙台', '松島', '秋保', '作並', '鳴子', '石巻', '気仙沼', '定義', '塩竈', '多賀城', '白石', '女川', '南三陸',
+    ],
+    TohokuRegion.yamagata: [
+      '山寺', '立石寺', '天童', '東根', '上山', 'かみのやま', '米沢', '鶴岡', '酒田', '銀山', '寒河江', '尾花沢', '加茂水族館', '羽黒山', '蔵王温泉',
+    ],
+    TohokuRegion.iwate: [
+      '盛岡', '平泉', '中尊寺', '一関', '花巻', '北上', '厳美渓', '猊鼻渓', '龍泉洞', '浄土ヶ浜', '小岩井',
+    ],
+    TohokuRegion.fukushima: [
+      '郡山', '会津', '大内宿', '鶴ヶ城', 'いわき', '猪苗代', '裏磐梯', '五色沼', '飯坂', 'ハワイアンズ',
+    ],
+    TohokuRegion.akita: [
+      '横手', '角館', '田沢湖', '男鹿', '乳頭温泉', '十文字',
+    ],
+    TohokuRegion.aomori: [
+      '弘前', '八戸', '十和田', '奥入瀬', '浅虫', '恐山',
+    ],
+    TohokuRegion.hokkaido: ['札幌', '函館', '小樽', '旭川', '富良野'],
+    TohokuRegion.ibaraki: ['水戸', 'つくば', '大洗', 'ひたちなか', '笠間'],
+    TohokuRegion.tochigi: ['宇都宮', '那須', '日光', '鬼怒川', '佐野', '益子'],
+    TohokuRegion.gunma: ['高崎', '前橋', '草津', '伊香保', 'みなかみ'],
+    TohokuRegion.saitama: ['さいたま', '川越', '秩父', '長瀞', '越谷'],
+    TohokuRegion.chiba: ['幕張', '浦安', '舞浜', '成田', '木更津', '房総', '銚子', 'ディズニー'],
+    TohokuRegion.tokyo: ['東京駅', '新宿', '渋谷', 'お台場', '浅草', '上野', '池袋', '立川', '八王子', '品川', '秋葉原', '高尾山'],
+    TohokuRegion.kanagawa: ['横浜', '鎌倉', '箱根', '江ノ島', '江の島', '湘南', '横須賀', '川崎', '小田原', 'みなとみらい'],
+    TohokuRegion.niigata: ['長岡', '越後湯沢', '苗場', '村上', '佐渡', '上越'],
+    TohokuRegion.toyama: ['黒部', '立山'],
+    TohokuRegion.ishikawa: ['金沢', '加賀', '能登'],
+    TohokuRegion.fukui: ['東尋坊'],
+    TohokuRegion.yamanashi: ['甲府', '河口湖', '富士急', '八ヶ岳', '清里'],
+    TohokuRegion.nagano: ['松本', '上高地', '諏訪', '白馬', '善光寺', '軽井沢'],
+    TohokuRegion.gifu: ['飛騨', '高山', '白川郷'],
+    TohokuRegion.shizuoka: ['熱海', '伊豆', '浜松', '御殿場', '富士宮'],
+    TohokuRegion.aichi: ['名古屋', 'ジブリパーク', 'レゴランド', '犬山', '岡崎'],
+    TohokuRegion.mie: ['伊勢'],
+    TohokuRegion.shiga: ['琵琶湖'],
+    TohokuRegion.kyoto: ['嵐山', '祇園', '宇治'],
+    TohokuRegion.osaka: ['梅田', '難波', 'なんば', 'USJ', 'ユニバ'],
+    TohokuRegion.hyogo: ['神戸', '有馬', '姫路', '淡路島'],
+    TohokuRegion.wakayama: ['白浜'],
+    TohokuRegion.tottori: ['鳥取砂丘'],
+    TohokuRegion.shimane: ['出雲'],
+    TohokuRegion.okayama: ['倉敷'],
+    TohokuRegion.hiroshima: ['宮島', '厳島'],
+    TohokuRegion.kagawa: ['高松'],
+    TohokuRegion.ehime: ['道後', '松山'],
+    TohokuRegion.fukuoka: ['博多', '天神', '太宰府', '糸島'],
+    TohokuRegion.nagasaki: ['ハウステンボス'],
+    TohokuRegion.kumamoto: ['阿蘇'],
+    TohokuRegion.oita: ['別府', '由布院', '湯布院'],
+    TohokuRegion.miyazaki: ['高千穂'],
+    TohokuRegion.kagoshima: ['桜島'],
+    TohokuRegion.okinawa: ['那覇', '美ら海', '恩納村', '石垣島', '宮古島'],
+  };
 
-    for (final area in externalAreas) {
-      for (final kw in area.keywords) {
+  /// テスト用：検索クエリから全国47都道府県を判定する
+  static TohokuRegion? detectQueryRegionForTesting(String query) =>
+      _detectQueryRegion(query);
+
+  /// フリーワード内に全国47都道府県名や主要観光地が含まれているか判定
+  static TohokuRegion? _detectQueryRegion(String query) {
+    if (query.isEmpty) return null;
+
+    // 1. フル都道府県名（例: 「東京都」を「京都」より先に判定）
+    for (final region in TohokuRegion.values) {
+      if (query.contains(region.label)) {
+        return region;
+      }
+    }
+
+    // 2. 主要観光地・都市名キーワード
+    for (final entry in _regionKeywordMap.entries) {
+      for (final kw in entry.value) {
         if (query.contains(kw)) {
-          return area;
+          return entry.key;
         }
+      }
+    }
+
+    // 3. 短縮都道府県名（末尾の 都/府/県 を除いた名称。tokyo が kyoto より先に並ぶ）
+    for (final region in TohokuRegion.values) {
+      final shortName = region.label.replaceFirst(RegExp(r'(都|府|県)$'), '');
+      if (shortName.isNotEmpty && query.contains(shortName)) {
+        return region;
       }
     }
     return null;
   }
 
-  /// フリーワード内に東北の他県名や主要観光地名が含まれている場合、その県を優先する
-  static TohokuRegion _resolveEffectiveTohokuRegion(String query, TohokuRegion selectedRegion) {
-    if (query.contains('青森') || query.contains('弘前') || query.contains('八戸') || query.contains('十和田') || query.contains('奥入瀬') || query.contains('浅虫') || query.contains('恐山')) {
-      return TohokuRegion.aomori;
-    }
-    if (query.contains('岩手') || query.contains('盛岡') || query.contains('平泉') || query.contains('中尊寺') || query.contains('一関') || query.contains('花巻') || query.contains('北上') || query.contains('厳美渓') || query.contains('猊鼻渓') || query.contains('龍泉洞') || query.contains('浄土ヶ浜') || query.contains('小岩井')) {
-      return TohokuRegion.iwate;
-    }
-    if (query.contains('秋田') || query.contains('横手') || query.contains('角館') || query.contains('田沢湖') || query.contains('男鹿') || query.contains('乳頭温泉') || query.contains('十文字')) {
-      return TohokuRegion.akita;
-    }
-    if (query.contains('山形') || query.contains('山寺') || query.contains('立石寺') || query.contains('天童') || query.contains('東根') || query.contains('上山') || query.contains('かみのやま') || query.contains('米沢') || query.contains('鶴岡') || query.contains('酒田') || query.contains('銀山') || query.contains('寒河江') || query.contains('尾花沢') || query.contains('加茂水族館') || query.contains('羽黒山') || query.contains('蔵王温泉')) {
-      return TohokuRegion.yamagata;
-    }
-    if (query.contains('福島') || query.contains('郡山') || query.contains('会津') || query.contains('大内宿') || query.contains('鶴ヶ城') || query.contains('いわき') || query.contains('猪苗代') || query.contains('裏磐梯') || query.contains('五色沼') || query.contains('飯坂') || query.contains('ハワイアンズ')) {
-      return TohokuRegion.fukushima;
-    }
-    if (query.contains('宮城') || query.contains('仙台') || query.contains('松島') || query.contains('秋保') || query.contains('作並') || query.contains('鳴子') || query.contains('石巻') || query.contains('気仙沼') || query.contains('定義') || query.contains('塩竈') || query.contains('多賀城') || query.contains('白石') || query.contains('女川') || query.contains('南三陸')) {
-      return TohokuRegion.miyagi;
-    }
-    return selectedRegion;
+  /// フリーワード内に他県名や主要観光地名が含まれている場合、その都道府県を優先する
+  static TohokuRegion _resolveEffectiveTohokuRegion(
+    String query,
+    TohokuRegion selectedRegion,
+  ) {
+    return _detectQueryRegion(query) ?? selectedRegion;
   }
 
   /// 小学生連れファミリー、お祭り・フェス、公園・体験を最優先するための適性スコア算出
@@ -803,11 +863,22 @@ class GeminiOutingService {
     return '${TohokuRegion.nearestTo(lat, lng).label}エリア';
   }
 
-  /// 検索クエリから地域名やジャンル定型語を除いた固有キーワードを取り出す
+  /// 検索クエリから全国都道府県名やジャンル定型語を除いた固有キーワードを取り出す
   static String _stripAreaAndGenreWords(String query) {
     var s = query;
+    // 1. フル都道府県名（例: 「神奈川県」「東京都」）を先に除去して「県」等の残存を防止
+    for (final region in TohokuRegion.values) {
+      s = s.replaceAll(region.label, ' ');
+    }
+    // 2. 短縮都道府県名（例: 「神奈川」「東京」「北海道」）を除去
+    for (final region in TohokuRegion.values) {
+      final shortName = region.label.replaceFirst(RegExp(r'(都|府|県)$'), '');
+      if (shortName.isNotEmpty) {
+        s = s.replaceAll(shortName, ' ');
+      }
+    }
+    // 3. ジャンル定型語を除去
     const words = [
-      '宮城県', '宮城', '山形県', '山形', '岩手県', '岩手', '福島県', '福島', '秋田県', '秋田', '青森県', '青森',
       '期間限定イベント', '期間限定', 'イベント', 'グルメ・マルシェ', 'グルメ', 'マルシェ',
       '地元グルメ・食事処', '地元グルメ', '食事処', '観光地・名所', '観光地', '名所',
       '大きな公園（小学生）', '大きな公園', '小さな公園', '公園', '温泉・日帰り銭湯', '温泉', '銭湯',
@@ -816,7 +887,7 @@ class GeminiOutingService {
     for (final w in words) {
       s = s.replaceAll(w, ' ');
     }
-    return s.trim();
+    return s.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
   /// ジャンル単体ごとの Google Places API 検索クエリ群を生成する
@@ -938,6 +1009,185 @@ class GeminiOutingService {
     }
   }
 
+  /// テスト用：Google Places 検索時の地域判定・検索クエリ組み立て結果を返す
+  static ({
+    TohokuRegion? queryRegion,
+    bool isMapSearch,
+    String areaName,
+    String specificKeyword,
+    List<String> queries,
+  }) resolvePlacesSearchPlanForTesting({
+    required String query,
+    TohokuRegion selectedRegion = TohokuRegion.tokyo,
+    double? searchCenterLat,
+    double? searchCenterLng,
+    String? mapCenterLabel,
+    SpotCategory? targetCategory,
+    Set<SpotCategory>? targetCategories,
+  }) {
+    final plan = _resolvePlacesSearchPlan(
+      query: query,
+      selectedRegion: selectedRegion,
+      searchCenterLat: searchCenterLat,
+      searchCenterLng: searchCenterLng,
+      mapCenterLabel: mapCenterLabel,
+      targetCategory: targetCategory,
+      targetCategories: targetCategories,
+    );
+    return (
+      queryRegion: plan.queryRegion,
+      isMapSearch: plan.isMapSearch,
+      areaName: plan.areaName,
+      specificKeyword: plan.specificKeyword,
+      queries: plan.queryTasks.map((t) => t.$2).toList(),
+    );
+  }
+
+  /// Google Places API (New) の検索プラン（地域判定・現在地縛り解除・クエリ一覧）を解決する
+  static ({
+    TohokuRegion? queryRegion,
+    _ExternalAreaTarget? externalArea,
+    bool isMapSearch,
+    double? effectiveSearchCenterLat,
+    double? effectiveSearchCenterLng,
+    TohokuRegion effectiveSelectedRegion,
+    Set<SpotCategory> effectiveCategories,
+    String areaName,
+    String specificKeyword,
+    double biasLat,
+    double biasLng,
+    double biasRadiusMeters,
+    bool applyLocationBias,
+    List<(SpotCategory?, String, bool, int)> queryTasks,
+  }) _resolvePlacesSearchPlan({
+    required String query,
+    required TohokuRegion selectedRegion,
+    _ExternalAreaTarget? externalArea,
+    double? searchCenterLat,
+    double? searchCenterLng,
+    String? mapCenterLabel,
+    SpotCategory? targetCategory,
+    Set<SpotCategory>? targetCategories,
+  }) {
+    final cleanQuery = query
+        .replaceAll(RegExp(r'[🎪🍠🍽️📸🏃♨️🏛️🌳⛩️🍔👶👦☔✨📍🚗🍎⛰️🌾🍒🍑]'), '')
+        .trim();
+    final queryRegion = _detectQueryRegion(cleanQuery);
+    final resolvedExternalArea = externalArea ??
+        (queryRegion != null
+            ? _ExternalAreaTarget(
+                queryRegion.label,
+                queryRegion.centerLat,
+                queryRegion.centerLng,
+              )
+            : null);
+
+    // 明示的な都道府県・観光地がクエリにある場合は「現在地／地図中心」縛りを解除
+    final double? effectiveSearchCenterLat =
+        resolvedExternalArea != null ? null : searchCenterLat;
+    final double? effectiveSearchCenterLng =
+        resolvedExternalArea != null ? null : searchCenterLng;
+    final String? effectiveMapCenterLabel =
+        resolvedExternalArea != null ? null : mapCenterLabel;
+
+    final effectiveCategories = <SpotCategory>{...?targetCategories};
+    if (targetCategory != null) {
+      effectiveCategories.add(targetCategory);
+    }
+
+    final effectiveRegion =
+        _resolveEffectiveTohokuRegion(cleanQuery, queryRegion ?? selectedRegion);
+    final isMapSearch =
+        effectiveSearchCenterLat != null && effectiveSearchCenterLng != null;
+
+    final double biasLat = isMapSearch
+        ? effectiveSearchCenterLat
+        : (resolvedExternalArea?.defaultLat ?? effectiveRegion.centerLat);
+    final double biasLng = isMapSearch
+        ? effectiveSearchCenterLng
+        : (resolvedExternalArea?.defaultLng ?? effectiveRegion.centerLng);
+
+    final String areaName = isMapSearch
+        ? (effectiveMapCenterLabel ??
+            _guessPrefectureOrCityName(
+              effectiveSearchCenterLat,
+              effectiveSearchCenterLng,
+            ).replaceAll('エリア', ''))
+        : (resolvedExternalArea?.prefName ?? effectiveRegion.label);
+
+    final specificKeyword = _stripAreaAndGenreWords(cleanQuery);
+    final String scopedKeyword = (resolvedExternalArea != null &&
+            specificKeyword.isNotEmpty &&
+            !specificKeyword.contains(areaName))
+        ? '$areaName $specificKeyword'
+        : specificKeyword;
+    final queryPrefix =
+        specificKeyword.isNotEmpty ? '$areaName $specificKeyword' : areaName;
+
+    final double biasRadiusMeters = (effectiveCategories.length == 1 &&
+            effectiveCategories.first == SpotCategory.smallPark)
+        ? (isMapSearch ? 12000.0 : 25000.0)
+        : (isMapSearch ? 22000.0 : 48000.0);
+
+    // 現在地検索・地図周辺検索かつ具体キーワードなし時は、距離優先（地名なし純粋カテゴリ）のみを実行し、
+    // 「すべて」（カテゴリ未選択）時はランチを除いた3ジャンル（観光地・大きな公園・屋内スポット）を
+    // 各10件ずつ並列取得して公園偏りを防ぐ
+    final useDistanceFirst = isMapSearch &&
+        specificKeyword.isEmpty &&
+        resolvedExternalArea == null;
+    final queryTasks = <(SpotCategory?, String, bool, int)>[];
+    void addCategoryQueries(SpotCategory? cat) {
+      if (useDistanceFirst) {
+        if (cat == null) {
+          for (final c in const [
+            SpotCategory.tourism,
+            SpotCategory.park,
+            SpotCategory.indoor,
+          ]) {
+            queryTasks.add((c, _buildPureDistanceQuery(c), true, 10));
+          }
+          return;
+        }
+        queryTasks.add((cat, _buildPureDistanceQuery(cat), true, 20));
+        return;
+      }
+      final rawQueries = _buildCategorySearchQueries(
+        cat,
+        specificKeyword: scopedKeyword,
+        queryPrefix: queryPrefix,
+        rawQuery: cleanQuery,
+      );
+      for (final q in rawQueries) {
+        queryTasks.add((cat, q, false, 20));
+      }
+    }
+
+    if (effectiveCategories.isEmpty) {
+      addCategoryQueries(null);
+    } else {
+      for (final cat in effectiveCategories) {
+        addCategoryQueries(cat);
+      }
+    }
+
+    return (
+      queryRegion: queryRegion,
+      externalArea: resolvedExternalArea,
+      isMapSearch: isMapSearch,
+      effectiveSearchCenterLat: effectiveSearchCenterLat,
+      effectiveSearchCenterLng: effectiveSearchCenterLng,
+      effectiveSelectedRegion: effectiveRegion,
+      effectiveCategories: effectiveCategories,
+      areaName: areaName,
+      specificKeyword: specificKeyword,
+      biasLat: biasLat,
+      biasLng: biasLng,
+      biasRadiusMeters: biasRadiusMeters,
+      applyLocationBias: isMapSearch || specificKeyword.isEmpty,
+      queryTasks: queryTasks,
+    );
+  }
+
   // ===========================================================================
   // 2. Google Places API (New) による純粋な常設スポット大量検索エンジン
   //    イベントに引っ張られず、地域タブ・フリーワード・地図中心周辺のスポットを多数取得！
@@ -959,76 +1209,22 @@ class GeminiOutingService {
     final startLat = userLat ?? 38.3866;
     final startLng = userLng ?? 140.8712;
 
-    final effectiveCategories = <SpotCategory>{...?targetCategories};
-    if (targetCategory != null) {
-      effectiveCategories.add(targetCategory);
-    }
-
-    final effectiveRegion = _resolveEffectiveTohokuRegion(query, selectedRegion);
-    final isMapSearch = searchCenterLat != null && searchCenterLng != null;
-
-    // 検索の中心座標とエリア名称を決定
-    final double biasLat = isMapSearch
-        ? searchCenterLat
-        : (externalArea?.defaultLat ?? effectiveRegion.centerLat);
-    final double biasLng = isMapSearch
-        ? searchCenterLng
-        : (externalArea?.defaultLng ?? effectiveRegion.centerLng);
-
-    final String areaName = isMapSearch
-        ? (mapCenterLabel ?? _guessPrefectureOrCityName(searchCenterLat, searchCenterLng).replaceAll('エリア', ''))
-        : (externalArea?.prefName ?? effectiveRegion.label);
-
-    final specificKeyword = _stripAreaAndGenreWords(query);
-    final queryPrefix = specificKeyword.isNotEmpty
-        ? '$areaName $specificKeyword'
-        : areaName;
-
-    // ジャンルごとに複数の検索クエリを並列で投げて、純粋なスポットを豊富に取得する
-    final double biasRadiusMeters = (effectiveCategories.length == 1 &&
-            effectiveCategories.first == SpotCategory.smallPark)
-        ? (isMapSearch ? 12000.0 : 25000.0)
-        : (isMapSearch ? 22000.0 : 48000.0);
-
-    // 現在地検索・地図周辺検索かつ具体キーワードなし時は、距離優先（地名なし純粋カテゴリ）のみを実行し、
-    // 「すべて」（カテゴリ未選択）時はランチを除いた3ジャンル（観光地・大きな公園・屋内スポット）を
-    // 各10件ずつ並列取得して公園偏りを防ぐ
-    final useDistanceFirst =
-        isMapSearch && specificKeyword.isEmpty && externalArea == null;
-    final queryTasks = <(SpotCategory?, String, bool, int)>[];
-    void addCategoryQueries(SpotCategory? cat) {
-      if (useDistanceFirst) {
-        if (cat == null) {
-          for (final c in const [
-            SpotCategory.tourism,
-            SpotCategory.park,
-            SpotCategory.indoor,
-          ]) {
-            queryTasks.add((c, _buildPureDistanceQuery(c), true, 10));
-          }
-          return;
-        }
-        queryTasks.add((cat, _buildPureDistanceQuery(cat), true, 20));
-        return;
-      }
-      final rawQueries = _buildCategorySearchQueries(
-        cat,
-        specificKeyword: specificKeyword,
-        queryPrefix: queryPrefix,
-        rawQuery: query,
-      );
-      for (final q in rawQueries) {
-        queryTasks.add((cat, q, false, 20));
-      }
-    }
-
-    if (effectiveCategories.isEmpty) {
-      addCategoryQueries(null);
-    } else {
-      for (final cat in effectiveCategories) {
-        addCategoryQueries(cat);
-      }
-    }
+    final plan = _resolvePlacesSearchPlan(
+      query: query,
+      selectedRegion: selectedRegion,
+      externalArea: externalArea,
+      searchCenterLat: searchCenterLat,
+      searchCenterLng: searchCenterLng,
+      mapCenterLabel: mapCenterLabel,
+      targetCategory: targetCategory,
+      targetCategories: targetCategories,
+    );
+    final effectiveCategories = plan.effectiveCategories;
+    final effectiveRegion = plan.effectiveSelectedRegion;
+    final resolvedExternalArea = plan.externalArea;
+    final isMapSearch = plan.isMapSearch;
+    final specificKeyword = plan.specificKeyword;
+    final queryTasks = plan.queryTasks;
 
     final uri = Uri.parse('https://places.googleapis.com/v1/places:searchText');
     final requests = queryTasks.map((task) {
@@ -1040,15 +1236,15 @@ class GeminiOutingService {
       if (task.$3) {
         reqBody['rankPreference'] = 'DISTANCE';
       }
-      // 具体的な地名・目的地キーワード（例：「山寺」）が入力されていない通常エリア検索、または地図中心検索のときのみ locationBias を付与
-      if (isMapSearch || (externalArea == null && specificKeyword.isEmpty)) {
+      // 地図中心検索、または県名のみの全体検索（具体ワードなし）時は locationBias を付与
+      if (plan.applyLocationBias) {
         reqBody['locationBias'] = {
           'circle': {
             'center': {
-              'latitude': biasLat,
-              'longitude': biasLng,
+              'latitude': plan.biasLat,
+              'longitude': plan.biasLng,
             },
-            'radius': biasRadiusMeters,
+            'radius': plan.biasRadiusMeters,
           },
         };
       }
@@ -1125,17 +1321,6 @@ class GeminiOutingService {
       final lng = (locMap?['longitude'] as num?)?.toDouble();
       if (lat == null || lng == null) continue;
 
-      // 地図中心検索の場合は、地図の中心から極端に遠い（半径40km超）ノイズだけ除外
-      if (isMapSearch) {
-        final distFromMapCenter = LocationService.calculateDistanceKm(
-          startLat: searchCenterLat,
-          startLng: searchCenterLng,
-          endLat: lat,
-          endLng: lng,
-        );
-        if (distFromMapCenter > 45.0) continue;
-      }
-
       final distKm = LocationService.calculateDistanceKm(
         startLat: startLat,
         startLng: startLng,
@@ -1154,7 +1339,7 @@ class GeminiOutingService {
 
       // 地域タブ指定時（かつ具体的な地名・目的地キーワードや他県を指定していない時）のみ、他県の無関係なスポットが混ざらないようチェック
       if (!isMapSearch &&
-          externalArea == null &&
+          resolvedExternalArea == null &&
           specificKeyword.isEmpty &&
           rawAddress.isNotEmpty) {
         final targetPrefShort = effectiveRegion.label.substring(0, 2); // 宮城, 山形, 岩手, 福島, 秋田, 青森
@@ -1339,21 +1524,46 @@ class GeminiOutingService {
 
     if (liveSpots.isEmpty) return null;
 
-    // 同一施設の重複ゲートのみ集約（別施設を誤って消さない）
-    final aggregatedSpots = _deduplicateAndAggregateSpots(liveSpots);
-
-    // 地図中心検索なら地図中心から近い順、通常時は選択地域の中心または現在地から近い順にソート
+    var filteredSpots = liveSpots;
+    bool usedFarKeywordFallback = false;
     if (isMapSearch) {
+      final centerLat = plan.effectiveSearchCenterLat!;
+      final centerLng = plan.effectiveSearchCenterLng!;
+      final nearbySpots = liveSpots.where((s) {
+        final distFromMapCenter = LocationService.calculateDistanceKm(
+          startLat: centerLat,
+          startLng: centerLng,
+          endLat: s.latitude,
+          endLng: s.longitude,
+        );
+        return distFromMapCenter <= 45.0;
+      }).toList();
+      if (specificKeyword.isEmpty || nearbySpots.isNotEmpty) {
+        filteredSpots = nearbySpots;
+      } else {
+        usedFarKeywordFallback = true;
+      }
+    }
+
+    if (filteredSpots.isEmpty) return null;
+
+    // 同一施設の重複ゲートのみ集約（別施設を誤って消さない）
+    final aggregatedSpots = _deduplicateAndAggregateSpots(filteredSpots);
+
+    // 地図中心検索なら地図中心から近い順、通常時・遠方ランドマーク時は距離が近い順にソート
+    if (isMapSearch && !usedFarKeywordFallback) {
+      final centerLat = plan.effectiveSearchCenterLat!;
+      final centerLng = plan.effectiveSearchCenterLng!;
       aggregatedSpots.sort((a, b) {
         final da = LocationService.calculateDistanceKm(
-          startLat: searchCenterLat,
-          startLng: searchCenterLng,
+          startLat: centerLat,
+          startLng: centerLng,
           endLat: a.latitude,
           endLng: a.longitude,
         );
         final db = LocationService.calculateDistanceKm(
-          startLat: searchCenterLat,
-          startLng: searchCenterLng,
+          startLat: centerLat,
+          startLng: centerLng,
           endLat: b.latitude,
           endLng: b.longitude,
         );
@@ -1367,9 +1577,11 @@ class GeminiOutingService {
         ? effectiveCategories.map((c) => c.label).join('・')
         : (query.isEmpty ? 'おすすめスポット' : '「$query」');
     return AiSearchResult(
-      aiSummaryComment: isMapSearch
-          ? '🗺️ 地図の表示エリア（$areaName）周辺にある【$genreLabel】を ${aggregatedSpots.length}件 取得しました！ピンをタップして「❤️」で登録できます。'
-          : '📍 【$areaName】の【$genreLabel】を ${aggregatedSpots.length}件 取得しました！',
+      aiSummaryComment: usedFarKeywordFallback
+          ? '📍 【「$query」周辺】の【$genreLabel】を ${aggregatedSpots.length}件 取得しました！'
+          : (isMapSearch
+              ? '🗺️ 地図の表示エリア（${plan.areaName}）周辺にある【$genreLabel】を ${aggregatedSpots.length}件 取得しました！ピンをタップして「❤️」で登録できます。'
+              : '📍 【${plan.areaName}】の【$genreLabel】を ${aggregatedSpots.length}件 取得しました！'),
       spots: aggregatedSpots,
       isLiveAi: true,
     );
@@ -2347,12 +2559,10 @@ class _ExternalAreaTarget {
   final String prefName;
   final double defaultLat;
   final double defaultLng;
-  final List<String> keywords;
 
   const _ExternalAreaTarget(
     this.prefName,
     this.defaultLat,
-    this.defaultLng, [
-    this.keywords = const [],
-  ]);
+    this.defaultLng,
+  );
 }
