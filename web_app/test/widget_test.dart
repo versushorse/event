@@ -498,4 +498,82 @@ void main() {
     final defaultQ = GeminiOutingService.buildPureDistanceQueryForTesting(null);
     expect(defaultQ.contains('ランチ'), isFalse);
   });
+
+  test('現在地選択中に他地域（神奈川・みなとみらい・広島等）を検索した際の地域判定テスト', () {
+    expect(
+      GeminiOutingService.detectQueryRegionForTesting('神奈川'),
+      TohokuRegion.kanagawa,
+    );
+    expect(
+      GeminiOutingService.detectQueryRegionForTesting('みなとみらい'),
+      TohokuRegion.kanagawa,
+    );
+    expect(
+      GeminiOutingService.detectQueryRegionForTesting('東京都'),
+      TohokuRegion.tokyo,
+    );
+    expect(
+      GeminiOutingService.detectQueryRegionForTesting('京都'),
+      TohokuRegion.kyoto,
+    );
+    expect(
+      GeminiOutingService.detectQueryRegionForTesting('広島'),
+      TohokuRegion.hiroshima,
+    );
+    expect(
+      GeminiOutingService.detectQueryRegionForTesting('山寺'),
+      TohokuRegion.yamagata,
+    );
+    expect(
+      GeminiOutingService.detectQueryRegionForTesting('ラーメン'),
+      isNull,
+    );
+  });
+
+  test('現在地ONのまま他県や複合ワード・純粋ワードを検索した際の検索プラン解決テスト', () {
+    const sendaiLat = 38.2682;
+    const sendaiLng = 140.8694;
+
+    // 1. 「神奈川」＋観光地：現在地縛りを解除して神奈川県として検索する
+    final kanagawaPlan = GeminiOutingService.resolvePlacesSearchPlanForTesting(
+      query: '神奈川',
+      targetCategory: SpotCategory.tourism,
+      searchCenterLat: sendaiLat,
+      searchCenterLng: sendaiLng,
+    );
+    expect(kanagawaPlan.queryRegion, TohokuRegion.kanagawa);
+    expect(kanagawaPlan.isMapSearch, isFalse);
+    expect(kanagawaPlan.areaName, '神奈川県');
+    expect(kanagawaPlan.specificKeyword, isEmpty);
+    expect(
+      kanagawaPlan.queries.any((q) => q.contains('神奈川県')),
+      isTrue,
+    );
+
+    // 2. 「神奈川 ラーメン」＋食事処：現在地縛りを解除しつつ「神奈川県 ラーメン」で検索する
+    final kanagawaRamenPlan =
+        GeminiOutingService.resolvePlacesSearchPlanForTesting(
+      query: '神奈川 ラーメン',
+      targetCategory: SpotCategory.dining,
+      searchCenterLat: sendaiLat,
+      searchCenterLng: sendaiLng,
+    );
+    expect(kanagawaRamenPlan.queryRegion, TohokuRegion.kanagawa);
+    expect(kanagawaRamenPlan.isMapSearch, isFalse);
+    expect(
+      kanagawaRamenPlan.queries.any((q) => q.contains('神奈川県 ラーメン')),
+      isTrue,
+    );
+
+    // 3. 「ラーメン」＋食事処（地域名なし）：現在地検索（isMapSearch = true）を維持する
+    final nearbyRamenPlan =
+        GeminiOutingService.resolvePlacesSearchPlanForTesting(
+      query: 'ラーメン',
+      targetCategory: SpotCategory.dining,
+      searchCenterLat: sendaiLat,
+      searchCenterLng: sendaiLng,
+    );
+    expect(nearbyRamenPlan.queryRegion, isNull);
+    expect(nearbyRamenPlan.isMapSearch, isTrue);
+  });
 }
