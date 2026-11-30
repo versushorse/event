@@ -65,7 +65,7 @@ class AdBannerBar extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    '広告枠（AdMob Banner: ${AdMobConfig.androidBannerUnitId}）',
+                    'スマホで事前購入・週末のお出かけをお得にチェック（PR）',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 10, color: Colors.black54),
@@ -215,13 +215,34 @@ class InFeedNativeAdCard extends StatelessWidget {
   }
 }
 
-/// 無料検索回数を使い切った際のリワード動画回復 / プレミアム案内ダイアログ
+/// 無料検索回数を使い切った際の PR案内回復 / 上限案内ダイアログ
 Future<void> showSearchQuotaExceededDialog(
   BuildContext context, {
   required VoidCallback onRewardCompleted,
   required VoidCallback onOpenPremium,
+  ValueChanged<String>? onOpenAffiliateUrl,
+  String areaLabel = '全国',
+  int remainingRecoveries = 1,
   bool isStandaloneRecovery = false,
 }) async {
+  final prItems = <(String label, String sub, String url)>[
+    (
+      '🏨 じゃらんnetで周辺宿・日帰り温泉を見る',
+      '$areaLabel の家族向け宿泊・日帰りプランを探す（PR）',
+      AffiliateLinkBuilder.buildJalanUrl('$areaLabel 家族 温泉'),
+    ),
+    (
+      '🧳 楽天トラベルで人気ホテルをチェック',
+      '$areaLabel のクチコミ好評プランを確認（PR）',
+      AffiliateLinkBuilder.buildRakutenTravelUrl('$areaLabel 家族'),
+    ),
+    (
+      '📦 Amazonでお出かけ・レジャーグッズを見る',
+      'レジャーシート・保冷バッグ・モバイルバッテリー等（PR）',
+      AffiliateLinkBuilder.buildAmazonGoodsUrl('お出かけ レジャー ファミリー'),
+    ),
+  ];
+
   await showDialog<void>(
     context: context,
     builder: (dialogCtx) {
@@ -229,10 +250,127 @@ Future<void> showSearchQuotaExceededDialog(
       int countdown = 3;
       Timer? timer;
 
+      Widget buildAndroidAppGuideCard() {
+        return Material(
+          color: Colors.teal.shade50,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: onOpenAffiliateUrl == null
+                ? null
+                : () => onOpenAffiliateUrl(
+                      MonetizationService.androidPlayStoreUrl,
+                    ),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.teal.shade300),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          '📱 Androidアプリ版なら広告視聴で何度でも回復OK！',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF004D40),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'サクサク動作＆検索回数の回復上限なし（Google Play）',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: Colors.teal.shade800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.open_in_new,
+                    size: 16,
+                    color: Colors.teal.shade800,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+
+      Widget buildPrLinkList() {
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: prItems.map((item) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Material(
+                color: const Color(0xFFFFFBF2),
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: onOpenAffiliateUrl == null
+                      ? null
+                      : () => onOpenAffiliateUrl(item.$3),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.amber.shade300),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.$1,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF3E2723),
+                                ),
+                              ),
+                              Text(
+                                item.$2,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: Colors.brown.shade700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.open_in_new,
+                          size: 16,
+                          color: Colors.brown.shade700,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        );
+      }
+
       return StatefulBuilder(
         builder: (context, setDialogState) {
-          void startSimulatedRewardAd() {
-            // 本番移行時はここで google_mobile_ads の RewardedAd.show() を呼び出します
+          void startPrRecoveryCountdown() {
             setDialogState(() {
               isWatchingAd = true;
               countdown = 3;
@@ -253,13 +391,18 @@ Future<void> showSearchQuotaExceededDialog(
             });
           }
 
+          final hasRecoveriesLeft = remainingRecoveries > 0;
+          final titleText = !hasRecoveriesLeft
+              ? '本日の検索・回復上限に達しました'
+              : (isStandaloneRecovery ? '検索回数を回復する' : '本日の検索枠を使い切りました');
+
           return AlertDialog(
             title: Row(
               children: [
                 const Text('🔍 ', style: TextStyle(fontSize: 22)),
                 Expanded(
                   child: Text(
-                    isStandaloneRecovery ? '検索回数を回復する' : '本日の検索枠を使い切りました',
+                    titleText,
                     style: const TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.bold,
@@ -269,50 +412,93 @@ Future<void> showSearchQuotaExceededDialog(
               ],
             ),
             content: isWatchingAd
-                ? Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const CircularProgressIndicator(),
-                      const SizedBox(height: 14),
-                      Text(
-                        '🎬 PR案内を表示中... あと $countdown 秒',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
+                ? SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              '✨ おすすめPR案内中... あと $countdown 秒',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        '（まもなく検索回数が回復します）',
-                        style: TextStyle(fontSize: 11.5, color: Colors.grey),
-                      ),
-                    ],
+                        const SizedBox(height: 12),
+                        buildPrLinkList(),
+                        const SizedBox(height: 4),
+                        const Text(
+                          '（気になるリンクはタップして別タブで確認できます）',
+                          style: TextStyle(fontSize: 11, color: Colors.grey),
+                        ),
+                      ],
+                    ),
                   )
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        MonetizationService.enablePremiumSubscription
-                            ? 'フリープランでは1日${MonetizationService.freeDailySearchLimit}回までGoogle最新スポット＆AI検索をご利用いただけます。'
-                            : '1日${MonetizationService.freeDailySearchLimit}回までGoogle最新スポット検索をご利用いただけます。',
-                        style: const TextStyle(fontSize: 13, height: 1.45),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        MonetizationService.enablePremiumSubscription
-                            ? '• 🎬 短い動画広告を見ると +${MonetizationService.rewardRecoveryAmount}回 すぐ回復！\n'
-                                '• 👑 ファミリープレミアムなら検索無制限＆広告なし'
-                            : (isStandaloneRecovery
-                                ? '• 🎬 短い案内を見ると、本日の検索回数が +${MonetizationService.rewardRecoveryAmount}回 追加されます（何度でも無料でご利用いただけます）'
-                                : '• 🎬 短い案内を見ると +${MonetizationService.rewardRecoveryAmount}回 回復し、そのまま検索を実行します（今回の検索で1回消費されます）'),
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
+                : (!hasRecoveriesLeft
+                    ? SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Web版の本日の検索・回復上限（合計15回）に達しました。明日0時に自動リセットされます。',
+                              style: TextStyle(fontSize: 13, height: 1.45),
+                            ),
+                            const SizedBox(height: 10),
+                            buildAndroidAppGuideCard(),
+                            const SizedBox(height: 12),
+                            const Text(
+                              'お出かけの宿泊予約や準備グッズは以下から引き続きお探しいただけます：',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            buildPrLinkList(),
+                          ],
                         ),
-                      ),
-                    ],
-                  ),
+                      )
+                    : SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              MonetizationService.enablePremiumSubscription
+                                  ? 'フリープランでは1日${MonetizationService.freeDailySearchLimit}回までGoogle最新スポット＆AI検索をご利用いただけます。'
+                                  : 'Web版は1日${MonetizationService.freeDailySearchLimit}回まで無料でGoogle最新スポット検索をご利用いただけます。',
+                              style:
+                                  const TextStyle(fontSize: 13, height: 1.45),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              MonetizationService.enablePremiumSubscription
+                                  ? '• ✨ おすすめPR案内（3秒）を見ると +${MonetizationService.rewardRecoveryAmount}回 回復！\n'
+                                      '• 👑 ファミリープレミアムなら検索無制限＆広告なし'
+                                  : (isStandaloneRecovery
+                                      ? '• ✨ おすすめPR案内（3秒）をご覧いただくと、本日の検索回数が +${MonetizationService.rewardRecoveryAmount}回 回復します（Web版は1日${MonetizationService.webDailyMaxRecoveries}回まで・無料）'
+                                      : '• ✨ おすすめPR案内（3秒）をご覧いただくと +${MonetizationService.rewardRecoveryAmount}回 回復し、そのまま検索を実行します（Web版は1日${MonetizationService.webDailyMaxRecoveries}回まで）'),
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            buildAndroidAppGuideCard(),
+                          ],
+                        ),
+                      )),
             actions: isWatchingAd
                 ? null
                 : [
@@ -320,7 +506,8 @@ Future<void> showSearchQuotaExceededDialog(
                       onPressed: () => Navigator.of(dialogCtx).pop(),
                       child: const Text('閉じる'),
                     ),
-                    if (MonetizationService.enablePremiumSubscription)
+                    if (hasRecoveriesLeft &&
+                        MonetizationService.enablePremiumSubscription)
                       OutlinedButton.icon(
                         onPressed: () {
                           Navigator.of(dialogCtx).pop();
@@ -329,15 +516,16 @@ Future<void> showSearchQuotaExceededDialog(
                         icon: const Icon(Icons.workspace_premium, size: 18),
                         label: const Text('プレミアムを見る'),
                       ),
-                    FilledButton.icon(
-                      onPressed: startSimulatedRewardAd,
-                      icon: const Icon(Icons.play_circle_outline, size: 18),
-                      label: Text(
-                        isStandaloneRecovery
-                            ? '広告で+${MonetizationService.rewardRecoveryAmount}回回復'
-                            : '広告を見て+${MonetizationService.rewardRecoveryAmount}回回復＆検索',
+                    if (hasRecoveriesLeft)
+                      FilledButton.icon(
+                        onPressed: startPrRecoveryCountdown,
+                        icon: const Icon(Icons.auto_awesome, size: 18),
+                        label: Text(
+                          isStandaloneRecovery
+                              ? 'PRを見て+${MonetizationService.rewardRecoveryAmount}回回復'
+                              : 'PRを見て+${MonetizationService.rewardRecoveryAmount}回回復＆検索',
+                        ),
                       ),
-                    ),
                   ],
           );
         },
@@ -354,6 +542,7 @@ Future<void> showPremiumPlanSheet(
   required ValueChanged<bool> onTogglePremium,
   required VoidCallback onResetQuota,
   VoidCallback? onOpenPrivacyPolicy,
+  VoidCallback? onOpenAndroidApp,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
@@ -439,7 +628,8 @@ Future<void> showPremiumPlanSheet(
                           SizedBox(height: 8),
                           Text(
                             '• お気に入り保存・思い出スタンプ・旅のしおりは無制限！\n'
-                            '• スポット検索は1日${MonetizationService.freeDailySearchLimit}回まで（使い切っても短い案内表示で何度でも+${MonetizationService.rewardRecoveryAmount}回回復します）\n'
+                            '• Web版は1日${MonetizationService.freeDailySearchLimit}回まで検索可能（PR案内表示で1日${MonetizationService.webDailyMaxRecoveries}回まで+${MonetizationService.rewardRecoveryAmount}回回復）\n'
+                            '• Androidアプリ版なら広告視聴で何度でも検索回数を回復できます\n'
                             '• PRリンクの収益により無料で運営しています',
                             style: TextStyle(fontSize: 12.5, height: 1.5),
                           ),
@@ -591,6 +781,23 @@ Future<void> showPremiumPlanSheet(
                               ),
                             ),
                         ],
+                      ),
+                    ),
+                  ],
+                  if (onOpenAndroidApp != null) ...[
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: onOpenAndroidApp,
+                        icon: const Icon(Icons.android, size: 18),
+                        label: const Text(
+                          '📱 Androidアプリ版（Google Play）を見る',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                       ),
                     ),
                   ],

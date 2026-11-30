@@ -90,9 +90,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// 天気予報取得用の対象週末期間（デフォルト：直近の週末 土曜〜日曜）
   late DateTimeRange _targetDateRange;
 
-  /// 商用版：プレミアム会員フラグ＆本日の残り無料検索回数
+  /// 商用版：プレミアム会員フラグ＆本日の残り無料検索回数・PR回復回数
   bool _isPremium = false;
   int _remainingSearches = MonetizationService.freeDailySearchLimit;
+  int _remainingRecoveries = MonetizationService.webDailyMaxRecoveries;
 
   static const String _prefKeyVisibleCategories = 'custom_visible_categories_v1';
   static const String _prefKeyCustomUserGenres = 'custom_user_genres_v1';
@@ -1498,14 +1499,16 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  /// 商用版：プレミアム会員状態と本日の検索残り回数を読み込み
+  /// 商用版：プレミアム会員状態と本日の検索残り回数・PR回復回数を読み込み
   Future<void> _initMonetization() async {
     final prem = await MonetizationService.isPremium();
     final rem = await MonetizationService.getRemainingSearches();
+    final rec = await MonetizationService.getRemainingRecoveries();
     if (!mounted) return;
     setState(() {
       _isPremium = prem;
       _remainingSearches = rem;
+      _remainingRecoveries = rec;
     });
   }
 
@@ -1522,25 +1525,48 @@ class _HomeScreenState extends State<HomeScreen> {
       },
       onResetQuota: () async {
         final resetVal = await MonetizationService.resetDailyQuota();
+        final resetRec = await MonetizationService.getRemainingRecoveries();
         if (!mounted) return;
-        setState(() => _remainingSearches = resetVal);
+        setState(() {
+          _remainingSearches = resetVal;
+          _remainingRecoveries = resetRec;
+        });
       },
       onOpenPrivacyPolicy: () =>
           _launchWebUrl(MonetizationService.privacyPolicyUrl),
+      onOpenAndroidApp: () =>
+          _launchWebUrl(MonetizationService.androidPlayStoreUrl),
     );
   }
 
-  /// 検索回数の消費チェック（無料枠0のときはリワード広告回復 or プレミアム案内を表示）
+  /// 検索回数の消費チェック（無料枠0のときはPR案内回復または上限案内を表示）
   Future<bool> _consumeSearchQuotaOrShowAd() async {
     if (_isPremium) return true;
     final ok = await MonetizationService.tryConsumeSearch();
     final rem = await MonetizationService.getRemainingSearches();
+    final rec = await MonetizationService.getRemainingRecoveries();
     if (mounted) {
-      setState(() => _remainingSearches = rem);
+      setState(() {
+        _remainingSearches = rem;
+        _remainingRecoveries = rec;
+      });
     }
     if (ok) return true;
 
-    if (!mounted) return false;
+    if (!mounted || rec <= 0) {
+      if (mounted) {
+        await showSearchQuotaExceededDialog(
+          context,
+          onRewardCompleted: () {},
+          onOpenPremium: _openPremiumSheet,
+          onOpenAffiliateUrl: _launchWebUrl,
+          areaLabel: _activeAreaLabel,
+          remainingRecoveries: rec,
+        );
+      }
+      return false;
+    }
+
     bool recovered = false;
     await showSearchQuotaExceededDialog(
       context,
@@ -1548,17 +1574,24 @@ class _HomeScreenState extends State<HomeScreen> {
         recovered = true;
       },
       onOpenPremium: _openPremiumSheet,
+      onOpenAffiliateUrl: _launchWebUrl,
+      areaLabel: _activeAreaLabel,
+      remainingRecoveries: rec,
     );
     if (recovered) {
       await MonetizationService.grantRewardSearchBonus();
       final retryOk = await MonetizationService.tryConsumeSearch();
       final afterRem = await MonetizationService.getRemainingSearches();
+      final afterRec = await MonetizationService.getRemainingRecoveries();
       if (mounted) {
-        setState(() => _remainingSearches = afterRem);
+        setState(() {
+          _remainingSearches = afterRem;
+          _remainingRecoveries = afterRec;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '🎬 広告視聴ありがとうございます！+${MonetizationService.rewardRecoveryAmount}回回復し、検索を実行します（1回消費・残り$afterRem回）',
+              '✨ ご確認ありがとうございます！+${MonetizationService.rewardRecoveryAmount}回回復し、検索を実行します（1回消費・残り$afterRem回）',
             ),
           ),
         );
@@ -1568,9 +1601,13 @@ class _HomeScreenState extends State<HomeScreen> {
     return false;
   }
 
-  /// 検索枠回復ボタンから広告視聴して検索回数を単独回復する（検索自体は消費しない）
+  /// 検索枠回復ボタンからPR案内を確認して検索回数を単独回復する（検索自体は消費しない）
   Future<void> _recoverSearchQuotaManually() async {
     if (!mounted) return;
+    final rec = await MonetizationService.getRemainingRecoveries();
+    if (!mounted) return;
+    setState(() => _remainingRecoveries = rec);
+
     bool recovered = false;
     await showSearchQuotaExceededDialog(
       context,
@@ -1579,15 +1616,22 @@ class _HomeScreenState extends State<HomeScreen> {
         recovered = true;
       },
       onOpenPremium: _openPremiumSheet,
+      onOpenAffiliateUrl: _launchWebUrl,
+      areaLabel: _activeAreaLabel,
+      remainingRecoveries: rec,
     );
     if (!recovered) return;
     final newRem = await MonetizationService.grantRewardSearchBonus();
+    final afterRec = await MonetizationService.getRemainingRecoveries();
     if (!mounted) return;
-    setState(() => _remainingSearches = newRem);
+    setState(() {
+      _remainingSearches = newRem;
+      _remainingRecoveries = afterRec;
+    });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          '🎬 広告視聴ありがとうございます！検索回数が +${MonetizationService.rewardRecoveryAmount}回（残り$newRem回）回復しました',
+          '✨ ご確認ありがとうございます！検索回数が +${MonetizationService.rewardRecoveryAmount}回 回復しました（残り$newRem回）',
         ),
       ),
     );
@@ -2699,6 +2743,12 @@ class _HomeScreenState extends State<HomeScreen> {
   /// 狭いスマホ画面でも見切れない検索残り回数＆ワンタップ回復バー
   Widget _buildSearchQuotaBar(ColorScheme colorScheme) {
     final isZero = _remainingSearches <= 0;
+    final canRecover = _remainingRecoveries > 0;
+    final buttonLabel = canRecover
+        ? (isZero
+            ? '✨ PRで+${MonetizationService.rewardRecoveryAmount}回回復'
+            : '✨ +${MonetizationService.rewardRecoveryAmount}回回復')
+        : (isZero ? '📅 明日リセット' : '本日回復済み');
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -2738,9 +2788,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 child: Text(
-                  isZero
-                      ? '🎬 広告で+${MonetizationService.rewardRecoveryAmount}回回復'
-                      : '🎬 +${MonetizationService.rewardRecoveryAmount}回回復',
+                  buttonLabel,
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.bold,

@@ -54,7 +54,7 @@ void main() {
 
     // 狭いスマホ画面でも見切れない検索残り回数バー＆回復ボタンが表示されることを確認
     expect(find.text('🔍 本日の検索 残り10回'), findsOneWidget);
-    expect(find.text('🎬 +5回回復'), findsOneWidget);
+    expect(find.text('✨ +5回回復'), findsOneWidget);
 
     // Web版ではGemini APIキー非保持のため、夫婦の好みAIナビが非表示であることを確認
     expect(find.text('夫婦の好みAIナビ'), findsNothing);
@@ -262,9 +262,19 @@ void main() {
     expect(await MonetizationService.getRemainingSearches(), 0);
     expect(await MonetizationService.tryConsumeSearch(), isFalse);
 
-    // リワード動画視聴で+5回回復
+    // PR案内確認で+5回回復（1日1回まで）
+    expect(
+      await MonetizationService.getRemainingRecoveries(),
+      MonetizationService.webDailyMaxRecoveries,
+    );
     final recovered = await MonetizationService.grantRewardSearchBonus();
     expect(recovered, MonetizationService.rewardRecoveryAmount);
+    expect(await MonetizationService.getRemainingRecoveries(), 0);
+
+    // 同じ日の2回目回復は上限到達のため加算されない
+    final secondTry = await MonetizationService.grantRewardSearchBonus();
+    expect(secondTry, MonetizationService.rewardRecoveryAmount);
+
     expect(await MonetizationService.tryConsumeSearch(), isTrue);
     expect(
       await MonetizationService.getRemainingSearches(),
@@ -278,6 +288,13 @@ void main() {
     expect(
       await MonetizationService.getRemainingSearches(),
       MonetizationService.rewardRecoveryAmount - 2,
+    );
+
+    // resetDailyQuota で残り回数・回復回数ともに初期状態へ戻る
+    await MonetizationService.resetDailyQuota();
+    expect(
+      await MonetizationService.getRemainingRecoveries(),
+      MonetizationService.webDailyMaxRecoveries,
     );
   });
 

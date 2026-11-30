@@ -180,19 +180,25 @@ class MonetizationService {
   static const String _prefIsPremiumKey = 'commercial_is_premium_v1';
   static const String _prefQuotaDateKey = 'commercial_quota_date_v1';
   static const String _prefRemainingSearchKey = 'commercial_remaining_search_v1';
+  static const String _prefRecoveryCountKey = 'commercial_recovery_count_v1';
 
   /// 将来のファミリープレミアム（サブスク課金）機能の有効化フラグ（完全無料運用のためOFF）
   static bool get enablePremiumSubscription => false;
 
-  /// 無料プランの日次検索上限・お気に入り上限・しおり上限
+  /// 無料プランの日次検索上限・Web版1日のPR回復上限・お気に入り上限・しおり上限
   static const int freeDailySearchLimit = 10;
   static const int rewardRecoveryAmount = 5;
+  static const int webDailyMaxRecoveries = 1;
   static const int freeMaxFavorites = 10;
   static const int freeMaxTrips = 1;
 
   /// 公開プライバシーポリシー・免責事項URL
   static const String privacyPolicyUrl =
       'https://odekake-navi-5f6b3.web.app/privacy.html';
+
+  /// 商用Androidアプリ版（Google Play ストア）公開URL
+  static const String androidPlayStoreUrl =
+      'https://play.google.com/store/apps/details?id=jp.weekendouting.app';
 
   /// 今日の日付キー（YYYY-MM-DD）
   static String _todayKey([DateTime? now]) {
@@ -225,9 +231,18 @@ class MonetizationService {
     if (savedDate != today) {
       await prefs.setString(_prefQuotaDateKey, today);
       await prefs.setInt(_prefRemainingSearchKey, freeDailySearchLimit);
+      await prefs.setInt(_prefRecoveryCountKey, 0);
       return freeDailySearchLimit;
     }
     return prefs.getInt(_prefRemainingSearchKey) ?? freeDailySearchLimit;
+  }
+
+  /// 本日の残りPR回復回数を取得（Web版は1日 webDailyMaxRecoveries 回まで）
+  static Future<int> getRemainingRecoveries([DateTime? now]) async {
+    await getRemainingSearches(now);
+    final prefs = await SharedPreferences.getInstance();
+    final used = prefs.getInt(_prefRecoveryCountKey) ?? 0;
+    return (webDailyMaxRecoveries - used).clamp(0, webDailyMaxRecoveries);
   }
 
   /// 検索を1回消費する（プレミアムなら無制限でtrue、無料枠0ならfalse）
@@ -244,20 +259,27 @@ class MonetizationService {
     return true;
   }
 
-  /// リワード動画広告の視聴完了で検索回数を +3回 回復する
-  static Future<int> grantRewardSearchBonus() async {
+  /// PR案内確認で検索回数を +5回 回復する（1日の回復上限を超えた場合は加算しない）
+  static Future<int> grantRewardSearchBonus([DateTime? now]) async {
+    final current = await getRemainingSearches(now);
+    final remRecoveries = await getRemainingRecoveries(now);
+    if (remRecoveries <= 0) {
+      return current;
+    }
     final prefs = await SharedPreferences.getInstance();
-    final current = await getRemainingSearches();
+    final used = prefs.getInt(_prefRecoveryCountKey) ?? 0;
     final updated = current + rewardRecoveryAmount;
+    await prefs.setInt(_prefRecoveryCountKey, used + 1);
     await prefs.setInt(_prefRemainingSearchKey, updated);
     return updated;
   }
 
-  /// テスト用：本日の検索回数を初期値（5回）にリセットする
+  /// テスト用：本日の検索回数と回復回数を初期状態にリセットする
   static Future<int> resetDailyQuota() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_prefQuotaDateKey, _todayKey());
     await prefs.setInt(_prefRemainingSearchKey, freeDailySearchLimit);
+    await prefs.setInt(_prefRecoveryCountKey, 0);
     return freeDailySearchLimit;
   }
 }
