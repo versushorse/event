@@ -2794,7 +2794,6 @@ class _HomeScreenState extends State<HomeScreen> {
                             onPressed: () {
                               _searchController.clear();
                               setState(() {});
-                              _runAiSearch(null, _selectedCategory);
                             },
                             icon: const Icon(Icons.clear, size: 20),
                           ),

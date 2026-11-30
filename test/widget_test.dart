@@ -664,4 +664,22 @@ void main() {
     expect(nearbyRamenPlan.queryRegion, isNull);
     expect(nearbyRamenPlan.isMapSearch, isTrue);
   });
+
+  testWidgets('検索窓の×クリアボタンでは検索回数を消費せず入力クリアだけ行われるテスト',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const WeekendOutingApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('🔍 本日の検索 残り10回'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, '神奈川');
+    await tester.pump();
+    expect(find.byTooltip('クリア'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('クリア'));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('クリア'), findsNothing);
+    expect(find.text('🔍 本日の検索 残り10回'), findsOneWidget);
+  });
 }
