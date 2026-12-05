@@ -2553,6 +2553,30 @@ class _HomeScreenState extends State<HomeScreen> {
                         onPressed: () => _showDateRangeSelectorSheet(context),
                       ),
                       const SizedBox(width: 6),
+                      SafeActionChip(
+                        avatar: Icon(
+                          Icons.travel_explore,
+                          size: 16,
+                          color: colorScheme.primary,
+                        ),
+                        label: Text(
+                          'Googleで$_activeAreaLabelのイベント検索',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: colorScheme.primary,
+                          ),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        backgroundColor:
+                            colorScheme.primaryContainer.withValues(alpha: 0.4),
+                        onPressed: () => _launchWebUrl(
+                          GeminiOutingService.buildGoogleEventSearchUrl(
+                            areaName: _activeAreaLabel,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
                       SafeFilterChip(
                         avatar: const Text('☔', style: TextStyle(fontSize: 13)),
                         label: const Text('雨・寒い日安心モード',

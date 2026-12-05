@@ -23,6 +23,55 @@ class AiSearchResult {
 class GeminiOutingService {
   static const List<String> _weekdayNames = ['', '月', '火', '水', '木', '金', '土', '日'];
 
+  /// Google検索で対象エリアの週末イベントを開くURLを生成する
+  static String buildGoogleEventSearchUrl({
+    required String areaName,
+    String keyword = '週末 イベント 子ども 家族',
+  }) {
+    final q = Uri.encodeComponent('$areaName $keyword');
+    return 'https://www.google.com/search?q=$q';
+  }
+
+  /// テスト用：マルシェ等のグルメ系イベントも含めてイベント検索結果へ正規化する
+  static List<OutingSpot> normalizeEventCandidatesForTesting(
+    List<OutingSpot> rawItems, {
+    SpotCategory targetCategory = SpotCategory.event,
+    bool includeBothEventAndGourmet = false,
+  }) =>
+      _filterAndNormalizeEventCandidates(
+        rawItems,
+        targetCategory: targetCategory,
+        includeBothEventAndGourmet: includeBothEventAndGourmet,
+      );
+
+  static List<OutingSpot> _filterAndNormalizeEventCandidates(
+    List<OutingSpot> rawItems, {
+    required SpotCategory targetCategory,
+    required bool includeBothEventAndGourmet,
+  }) {
+    final result = <OutingSpot>[];
+    for (final item in rawItems) {
+      if (!includeBothEventAndGourmet) {
+        if (targetCategory == SpotCategory.gourmet &&
+            item.category != SpotCategory.gourmet &&
+            item.category != SpotCategory.dining) {
+          continue;
+        }
+        if (targetCategory == SpotCategory.event) {
+          // マルシェ・フェス・収穫祭など食関連のイベントも除外せずイベントカテゴリに揃えて残す
+          result.add(
+            item.category == SpotCategory.event
+                ? item
+                : item.copyWith(category: SpotCategory.event),
+          );
+          continue;
+        }
+      }
+      result.add(item);
+    }
+    return result;
+  }
+
   /// 基準日（省略時は今日）から見て「直近の週末（土曜日〜日曜日）」の日付範囲を返す
   /// 例: 11/9(月)に調べたら 11/14(土)〜11/15(日) を返す
   static DateTimeRange getUpcomingWeekendRange([DateTime? baseDate]) {
@@ -491,12 +540,16 @@ class GeminiOutingService {
       final eventSpots = List<OutingSpot>.from(
         liveEvents.isNotEmpty
             ? liveEvents
-            : _getCuratedEventsForRegion(
-                selectedRegion: effectiveSelectedRegion,
-                externalArea: externalArea,
-                dateRangeText: dateRangeText,
-                userLat: userLat,
-                userLng: userLng,
+            : _filterAndNormalizeEventCandidates(
+                _getCuratedEventsForRegion(
+                  selectedRegion: effectiveSelectedRegion,
+                  externalArea: externalArea,
+                  dateRangeText: dateRangeText,
+                  userLat: userLat,
+                  userLng: userLng,
+                ),
+                targetCategory: SpotCategory.event,
+                includeBothEventAndGourmet: false,
               ),
       );
       eventSpots.sort((a, b) => _compareByDistance(
@@ -890,6 +943,27 @@ class GeminiOutingService {
     return _detectQueryRegion(query) ?? selectedRegion;
   }
 
+  /// キャッシュデータ更新スクリプト用：実スクレイパーから指定地域のライブイベントを取得する
+  static Future<List<OutingSpot>> fetchLiveWebEventsForCacheRefresh({
+    required TohokuRegion region,
+    required DateTimeRange targetDateRange,
+  }) async {
+    final liveEvents = await _fetchLiveWebEvents(
+      query: '',
+      targetCategory: SpotCategory.event,
+      selectedRegion: region,
+      targetDateRange: targetDateRange,
+      userLat: region.centerLat,
+      userLng: region.centerLng,
+      includeBothEventAndGourmet: false,
+    );
+    return _filterAndNormalizeEventCandidates(
+      liveEvents,
+      targetCategory: SpotCategory.event,
+      includeBothEventAndGourmet: false,
+    );
+  }
+
   // ===========================================================================
   // 1. リアルタイム Web イベント取得エンジン（期間フィルタ対応・固定事例バイアスなし）
   // ===========================================================================
@@ -920,57 +994,69 @@ class GeminiOutingService {
                 effectiveRegion.centerLng,
               ));
 
-    final isMiyagiSearch = externalArea == null &&
-        ((searchCenterLat == null && effectiveRegion == TohokuRegion.miyagi) ||
-            targetArea.code == 'ar0204');
+    final isMiyagiSearch =
+        targetArea.code == 'ar0204' || effectiveRegion == TohokuRegion.miyagi;
 
     final collected = <OutingSpot>[];
+
+    Future<List<OutingSpot>> guardScraper(Future<List<OutingSpot>> task) {
+      return task
+          .timeout(const Duration(seconds: 7), onTimeout: () => <OutingSpot>[])
+          .catchError((_) => <OutingSpot>[]);
+    }
 
     try {
       final futures = <Future<List<OutingSpot>>>[
         // 宮城県を検索している場合は「せんだい旅日和」と「仙台つーしん」も並列取得
         if (isMiyagiSearch) ...[
-          _scrapeSentabiEvents(
-            startLat: startLat,
-            startLng: startLng,
-            targetDateRange: targetDateRange,
+          guardScraper(
+            _scrapeSentabiEvents(
+              startLat: startLat,
+              startLng: startLng,
+              targetDateRange: targetDateRange,
+            ),
           ),
-          _scrapeSendaiTushinRssEvents(
-            startLat: startLat,
-            startLng: startLng,
-            isGourmetFocus: targetCategory == SpotCategory.gourmet,
-            targetDateRange: targetDateRange,
+          guardScraper(
+            _scrapeSendaiTushinRssEvents(
+              startLat: startLat,
+              startLng: startLng,
+              isGourmetFocus: targetCategory == SpotCategory.gourmet,
+              targetDateRange: targetDateRange,
+            ),
           ),
         ],
         // Walkerplus から指定地域＆指定期間のイベントを取得
-        _scrapeWalkerplusEvents(
-          startLat: startLat,
-          startLng: startLng,
-          areaTarget: targetArea,
-          targetDateRange: targetDateRange,
+        guardScraper(
+          _scrapeWalkerplusEvents(
+            startLat: startLat,
+            startLng: startLng,
+            areaTarget: targetArea,
+            targetDateRange: targetDateRange,
+          ),
         ),
         // 子どもとお出かけ情報 いこーよ（iko-yo.net）からファミリー向けイベントを取得
-        _scrapeIkoyoEvents(
-          startLat: startLat,
-          startLng: startLng,
-          region: effectiveRegion,
-          targetDateRange: targetDateRange,
+        guardScraper(
+          _scrapeIkoyoEvents(
+            startLat: startLat,
+            startLng: startLng,
+            region: effectiveRegion,
+            targetDateRange: targetDateRange,
+          ),
         ),
       ];
 
-      final results = await Future.wait(futures).timeout(const Duration(seconds: 7));
+      final results = await Future.wait(futures).timeout(
+        const Duration(seconds: 10),
+        onTimeout: () => <List<OutingSpot>>[],
+      );
       for (final list in results) {
-        for (final item in list) {
-          if (!includeBothEventAndGourmet) {
-            if (targetCategory == SpotCategory.gourmet && item.category != SpotCategory.gourmet) {
-              continue;
-            }
-            if (targetCategory == SpotCategory.event && item.category != SpotCategory.event) {
-              continue;
-            }
-          }
-          collected.add(item);
-        }
+        collected.addAll(
+          _filterAndNormalizeEventCandidates(
+            list,
+            targetCategory: targetCategory,
+            includeBothEventAndGourmet: includeBothEventAndGourmet,
+          ),
+        );
       }
     } catch (_) {}
 
@@ -1244,7 +1330,7 @@ class GeminiOutingService {
     return true;
   }
 
-  /// せんだい旅日和（https://www.sentabi.jp/event/）から指定期間に開催中のイベントを抽出
+  /// せんだい旅日和（https://www.sentabi.jp/event/）から指定期間に開催中のイベントを複数ページ並列抽出
   static Future<List<OutingSpot>> _scrapeSentabiEvents({
     required double startLat,
     required double startLng,
@@ -1252,98 +1338,130 @@ class GeminiOutingService {
   }) async {
     final events = <OutingSpot>[];
     final dateRangeText = formatDateRange(targetDateRange);
+    const urls = [
+      'https://www.sentabi.jp/event/',
+      'https://www.sentabi.jp/event/?page=2',
+      'https://www.sentabi.jp/event/?page=3',
+    ];
 
     try {
-      final res = await http.get(
-        Uri.parse('https://www.sentabi.jp/event/'),
-        headers: {'User-Agent': 'Mozilla/5.0'},
-      ).timeout(const Duration(seconds: 5));
+      final responses = await Future.wait(
+        urls.map(
+          (u) => http
+              .get(Uri.parse(u), headers: {'User-Agent': 'Mozilla/5.0'})
+              .timeout(const Duration(seconds: 5))
+              .catchError((_) => http.Response('', 500)),
+        ),
+      );
+      final seenKeys = <String>{};
 
-      if (res.statusCode != 200) return events;
-      final html = utf8.decode(res.bodyBytes, allowMalformed: true);
-      final parts = html.split('<li class="text-link-hover');
+      for (final res in responses) {
+        if (res.statusCode != 200 || res.bodyBytes.isEmpty) continue;
+        final html = utf8.decode(res.bodyBytes, allowMalformed: true);
+        final parts = html.split('<li class="text-link-hover');
 
-      for (final part in parts.skip(1)) {
-        final h2Match = RegExp(r'<h2[^>]*>(.*?)</h2>', dotAll: true).firstMatch(part);
-        final pMatch = RegExp(r'<p[^>]*>(.*?)</p>', dotAll: true).firstMatch(part);
-        final dateMatch = RegExp(r'(\d{4}/\d{2}/\d{2}\s*-\s*\d{4}/\d{2}/\d{2}|\d{4}/\d{2}/\d{2})').firstMatch(part);
-        final altMatch = RegExp(r'<div class="w-\[14px\][^>]*>.*?alt="([^"]+)"', dotAll: true).firstMatch(part);
-        final tagsMatches = RegExp(r'rounded-\[10px\][^>]*>(.*?)</span>', dotAll: true).allMatches(part);
-        final hrefMatch = RegExp(r'href="(/events/\d+)"').firstMatch(part);
+        for (final part in parts.skip(1)) {
+          final h2Match =
+              RegExp(r'<h2[^>]*>(.*?)</h2>', dotAll: true).firstMatch(part);
+          final pMatch =
+              RegExp(r'<p[^>]*>(.*?)</p>', dotAll: true).firstMatch(part);
+          final dateMatch = RegExp(
+            r'(\d{4}/\d{2}/\d{2}\s*-\s*\d{4}/\d{2}/\d{2}|\d{4}/\d{2}/\d{2})',
+          ).firstMatch(part);
+          final altMatch = RegExp(
+            r'<div class="w-\[14px\][^>]*>.*?alt="([^"]+)"',
+            dotAll: true,
+          ).firstMatch(part);
+          final tagsMatches =
+              RegExp(r'rounded-\[10px\][^>]*>(.*?)</span>', dotAll: true)
+                  .allMatches(part);
+          final hrefMatch = RegExp(r'href="(/events/\d+)"').firstMatch(part);
 
-        final title = _cleanHtml(h2Match?.group(1) ?? '');
-        if (title.isEmpty) continue;
+          final title = _cleanHtml(h2Match?.group(1) ?? '');
+          if (title.isEmpty) continue;
 
-        final rawDesc = _cleanHtml(pMatch?.group(1) ?? '');
-        final dateStr = dateMatch?.group(1)?.trim() ?? '';
+          final dedupKey = hrefMatch?.group(1) ?? title;
+          if (!seenKeys.add(dedupKey)) continue;
 
-        // 指定した週末・期間に開催しているか厳密チェック
-        if (dateStr.isNotEmpty && !_doesEventOverlapDateRange(dateStr, targetDateRange)) {
-          continue;
+          final rawDesc = _cleanHtml(pMatch?.group(1) ?? '');
+          final dateStr = dateMatch?.group(1)?.trim() ?? '';
+
+          // 指定した週末・期間に開催しているか厳密チェック
+          if (dateStr.isNotEmpty &&
+              !_doesEventOverlapDateRange(dateStr, targetDateRange)) {
+            continue;
+          }
+
+          final areaStr = altMatch?.group(1)?.trim() ?? '仙台市内';
+          final webTags = tagsMatches
+              .map((m) => _cleanHtml(m.group(1) ?? ''))
+              .where((t) => t.isNotEmpty)
+              .toList();
+          final eventId =
+              hrefMatch?.group(1)?.replaceAll('/', '_') ?? '${events.length}';
+          final eventUrl = hrefMatch != null
+              ? 'https://www.sentabi.jp${hrefMatch.group(1)}'
+              : 'https://www.sentabi.jp/event/';
+
+          final isGourmet = webTags.contains('食') ||
+              title.contains('マルシェ') ||
+              title.contains('グルメ') ||
+              title.contains('食') ||
+              title.contains('フルーツ') ||
+              title.contains('芋') ||
+              title.contains('コーヒー') ||
+              title.contains('パン');
+
+          final locInfo = _resolveVenueCoordinates('$title $areaStr $rawDesc');
+          final distKm = LocationService.calculateDistanceKm(
+            startLat: startLat,
+            startLng: startLng,
+            endLat: locInfo.lat,
+            endLng: locInfo.lng,
+          );
+          final driveMin = LocationService.estimateDriveMinutes(distKm);
+
+          events.add(
+            OutingSpot(
+              id: 'sentabi$eventId',
+              title: title,
+              subtitle: rawDesc.isNotEmpty
+                  ? rawDesc
+                  : '【$areaStr】$dateRangeText に開催される注目イベント',
+              category: isGourmet ? SpotCategory.dining : SpotCategory.event,
+              tags: [
+                if (isGourmet) SpotTag.food,
+                SpotTag.kids,
+                if (locInfo.hasFreeParking) SpotTag.freeParking,
+              ],
+              driveMinutes: driveMin,
+              distanceKm: distKm,
+              scheduleText: dateStr.isNotEmpty
+                  ? '開催期間: $dateStr（$dateRangeText 開催）'
+                  : '$dateRangeText 開催中',
+              parkingInfo: locInfo.parking,
+              recommendPoints: [
+                if (rawDesc.isNotEmpty) rawDesc,
+                '開催エリア: $areaStr（ジャンル: ${webTags.isEmpty ? "期間限定イベント" : webTags.join("・")}）',
+                '対象期間（$dateRangeText）にお出かけできる宮城・仙台の公式イベント',
+              ],
+              aiTip:
+                  '期間限定イベントのため、公式サイトで開催時間や駐車場状況を確認してのお出かけがおすすめです。',
+              address: locInfo.address,
+              latitude: locInfo.lat,
+              longitude: locInfo.lng,
+              weatherText: '☀️ イベント日和',
+              sourceInfo: 'せんだい旅日和 公式イベント情報',
+              url: eventUrl,
+            ),
+          );
         }
-
-        final areaStr = altMatch?.group(1)?.trim() ?? '仙台市内';
-        final webTags = tagsMatches.map((m) => _cleanHtml(m.group(1) ?? '')).where((t) => t.isNotEmpty).toList();
-        final eventId = hrefMatch?.group(1)?.replaceAll('/', '_') ?? '${events.length}';
-        final eventUrl = hrefMatch != null
-            ? 'https://www.sentabi.jp${hrefMatch.group(1)}'
-            : 'https://www.sentabi.jp/event/';
-
-        final isGourmet = webTags.contains('食') ||
-            title.contains('マルシェ') ||
-            title.contains('グルメ') ||
-            title.contains('食') ||
-            title.contains('フルーツ') ||
-            title.contains('芋') ||
-            title.contains('コーヒー') ||
-            title.contains('パン');
-
-        final locInfo = _resolveVenueCoordinates('$title $areaStr $rawDesc');
-        final distKm = LocationService.calculateDistanceKm(
-          startLat: startLat,
-          startLng: startLng,
-          endLat: locInfo.lat,
-          endLng: locInfo.lng,
-        );
-        final driveMin = LocationService.estimateDriveMinutes(distKm);
-
-        events.add(
-          OutingSpot(
-            id: 'sentabi$eventId',
-            title: title,
-            subtitle: rawDesc.isNotEmpty
-                ? rawDesc
-                : '【$areaStr】$dateRangeText に開催される注目イベント',
-            category: isGourmet ? SpotCategory.dining : SpotCategory.event,
-            tags: [
-              if (isGourmet) SpotTag.food,
-              SpotTag.kids,
-              if (locInfo.hasFreeParking) SpotTag.freeParking,
-            ],
-            driveMinutes: driveMin,
-            distanceKm: distKm,
-            scheduleText: dateStr.isNotEmpty ? '開催期間: $dateStr（$dateRangeText 開催）' : '$dateRangeText 開催中',
-            parkingInfo: locInfo.parking,
-            recommendPoints: [
-              if (rawDesc.isNotEmpty) rawDesc,
-              '開催エリア: $areaStr（ジャンル: ${webTags.isEmpty ? "期間限定イベント" : webTags.join("・")}）',
-              '対象期間（$dateRangeText）にお出かけできる宮城・仙台の公式イベント',
-            ],
-            aiTip: '期間限定イベントのため、公式サイトで開催時間や駐車場状況を確認してのお出かけがおすすめです。',
-            address: locInfo.address,
-            latitude: locInfo.lat,
-            longitude: locInfo.lng,
-            weatherText: '☀️ イベント日和',
-            sourceInfo: 'せんだい旅日和 公式イベント情報',
-            url: eventUrl,
-          ),
-        );
       }
     } catch (_) {}
     return events;
   }
 
-  /// 仙台つーしん（https://sendai-tushin.jp）のRSSから指定期間に合致するイベント開催情報を抽出
+  /// 仙台つーしん（https://sendai-tushin.jp）のRSSから指定期間に合致するイベント開催情報を並列抽出
   static Future<List<OutingSpot>> _scrapeSendaiTushinRssEvents({
     required double startLat,
     required double startLng,
@@ -1353,25 +1471,37 @@ class GeminiOutingService {
     final events = <OutingSpot>[];
     final targetMonth = targetDateRange.start.month;
     final queries = isGourmetFocus
-        ? ['マルシェ $targetMonth月', 'フェス 開催', 'マーケット 開催']
-        : ['イベント $targetMonth月 開催', 'フェス 開催'];
+        ? ['マルシェ $targetMonth月', 'フェス 開催', 'マーケット 開催', 'グルメ イベント']
+        : ['イベント $targetMonth月 開催', 'フェス 開催', 'マルシェ $targetMonth月', 'まつり 開催'];
 
-    for (final q in queries) {
-      try {
-        final url = 'https://sendai-tushin.jp/?s=${Uri.encodeComponent(q)}&feed=rss2';
-        final res = await http.get(
-          Uri.parse(url),
-          headers: {'User-Agent': 'Mozilla/5.0'},
-        ).timeout(const Duration(seconds: 4));
+    const includeWords = [
+      '開催', 'マルシェ', 'フェス', '万博', 'マーケット', 'まつり',
+      'イベント', '祭', '体験', 'フェア', 'スタンプラリー', '展示',
+      'イルミネーション', 'ライトアップ',
+    ];
 
-        if (res.statusCode != 200) continue;
+    try {
+      final responses = await Future.wait(
+        queries.map((q) {
+          final url =
+              'https://sendai-tushin.jp/?s=${Uri.encodeComponent(q)}&feed=rss2';
+          return http
+              .get(Uri.parse(url), headers: {'User-Agent': 'Mozilla/5.0'})
+              .timeout(const Duration(seconds: 5))
+              .catchError((_) => http.Response('', 500));
+        }),
+      );
+      final seenTitles = <String>{};
+
+      for (final res in responses) {
+        if (res.statusCode != 200 || res.bodyBytes.isEmpty) continue;
         final xml = utf8.decode(res.bodyBytes, allowMalformed: true);
         final items = RegExp(
           r'<item>.*?<title>(.*?)</title>.*?(?:<link>(.*?)</link>)?.*?<description><!\[CDATA\[(.*?)\]\]></description>',
           dotAll: true,
         ).allMatches(xml);
 
-        for (final m in items.take(10)) {
+        for (final m in items.take(20)) {
           final rawTitle = _cleanHtml(m.group(1) ?? '');
           final articleUrl = m.group(2)?.trim() ?? '';
           final rawDesc = _cleanHtml(m.group(3) ?? '');
@@ -1388,19 +1518,20 @@ class GeminiOutingService {
               rawTitle.contains('分譲住宅')) {
             continue;
           }
-          if (!rawTitle.contains('開催') &&
-              !rawTitle.contains('マルシェ') &&
-              !rawTitle.contains('フェス') &&
-              !rawTitle.contains('万博') &&
-              !rawTitle.contains('マーケット') &&
-              !rawTitle.contains('まつり')) {
+          if (!includeWords.any(rawTitle.contains)) {
             continue;
           }
 
+          final cleanTitle =
+              rawTitle.replaceAll('みたい！', '').replaceAll('みたい。', '').trim();
+          if (cleanTitle.isEmpty || !seenTitles.add(cleanTitle)) continue;
+
           // タイトルや本文に日付がある場合、指定期間と重なるか判定
           final combinedText = '$rawTitle $rawDesc';
-          final hasExplicitDate = RegExp(r'\d{1,2}[/月]\d{1,2}').hasMatch(combinedText);
-          if (hasExplicitDate && !_doesEventOverlapDateRange(combinedText, targetDateRange)) {
+          final hasExplicitDate =
+              RegExp(r'\d{1,2}[/月]\d{1,2}').hasMatch(combinedText);
+          if (hasExplicitDate &&
+              !_doesEventOverlapDateRange(combinedText, targetDateRange)) {
             continue;
           }
 
@@ -1423,7 +1554,8 @@ class GeminiOutingService {
           );
           final driveMin = LocationService.estimateDriveMinutes(distKm);
 
-          final dateMatch = RegExp(r'(\d{4}年)?\d{1,2}月\d{1,2}日[^。！!]*').firstMatch(combinedText);
+          final dateMatch = RegExp(r'(\d{4}年)?\d{1,2}月\d{1,2}日[^。！!]*')
+              .firstMatch(combinedText);
           final schedule = dateMatch != null
               ? '${dateMatch.group(0)} 開催'
               : '${formatDateRange(targetDateRange)} 対象イベント';
@@ -1431,8 +1563,10 @@ class GeminiOutingService {
           events.add(
             OutingSpot(
               id: 'st_${rawTitle.hashCode.abs()}',
-              title: rawTitle.replaceAll('みたい！', '').replaceAll('みたい。', ''),
-              subtitle: rawDesc.length > 90 ? '${rawDesc.substring(0, 90)}...' : rawDesc,
+              title: cleanTitle,
+              subtitle: rawDesc.length > 90
+                  ? '${rawDesc.substring(0, 90)}...'
+                  : rawDesc,
               category: isGourmet ? SpotCategory.dining : SpotCategory.event,
               tags: [
                 if (isGourmet) SpotTag.food,
@@ -1457,8 +1591,8 @@ class GeminiOutingService {
             ),
           );
         }
-      } catch (_) {}
-    }
+      }
+    } catch (_) {}
     return events;
   }
 
@@ -1472,10 +1606,13 @@ class GeminiOutingService {
     final areaEvents = <OutingSpot>[];
     final dateRangeLabel = formatDateRange(targetDateRange);
 
-    // 「今週末（weekend）」一覧と「地域イベント総合（指定期間を含む今後のイベント）」一覧の両方を並列取得
+    // 「今週末（weekend）」と「地域イベント総合（1〜3ページ）」「本日開催」を並列取得して件数を拡充
     final urls = <String>[
       'https://www.walkerplus.com/event_list/weekend/${areaTarget.code}/',
+      'https://www.walkerplus.com/event_list/weekend/${areaTarget.code}/2.html',
       'https://www.walkerplus.com/event_list/${areaTarget.code}/',
+      'https://www.walkerplus.com/event_list/${areaTarget.code}/2.html',
+      'https://www.walkerplus.com/event_list/${areaTarget.code}/3.html',
       'https://www.walkerplus.com/event_list/today/${areaTarget.code}/',
     ];
 
@@ -1484,7 +1621,7 @@ class GeminiOutingService {
         urls.map(
           (u) => http
               .get(Uri.parse(u), headers: {'User-Agent': 'Mozilla/5.0'})
-              .timeout(const Duration(seconds: 4))
+              .timeout(const Duration(seconds: 5))
               .catchError((_) => http.Response('', 500)),
         ),
       );
@@ -1498,7 +1635,7 @@ class GeminiOutingService {
         final html = utf8.decode(res.bodyBytes, allowMalformed: true);
         final items = html.split('<div class="m-mainlist-item"');
 
-        for (final itemHtml in items.skip(1).take(15)) {
+        for (final itemHtml in items.skip(1).take(30)) {
           final ttlMatch = RegExp(
             r'<span class="m-mainlist-item__ttl"[^>]*>(.*?)</span>',
             dotAll: true,
@@ -1615,10 +1752,13 @@ class GeminiOutingService {
     final dateRangeLabel = formatDateRange(targetDateRange);
     final prefId = region.ikoyoPrefectureId;
 
-    // 「今週末（term=7）」一覧と「全イベント」一覧の両方を並列取得
+    // 「今週末（term=7）1〜2ページ」と「全イベント1〜3ページ」を並列取得して件数を拡充
     final urls = [
       'https://iko-yo.net/events?prefecture_ids%5B%5D=$prefId&term=7',
+      'https://iko-yo.net/events?prefecture_ids%5B%5D=$prefId&term=7&page=2',
       'https://iko-yo.net/events?prefecture_ids%5B%5D=$prefId',
+      'https://iko-yo.net/events?prefecture_ids%5B%5D=$prefId&page=2',
+      'https://iko-yo.net/events?prefecture_ids%5B%5D=$prefId&page=3',
     ];
 
     try {
@@ -1627,7 +1767,7 @@ class GeminiOutingService {
           (u) => http.get(
             Uri.parse(u),
             headers: {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'},
-          ).timeout(const Duration(seconds: 4)).catchError((_) => http.Response('', 500)),
+          ).timeout(const Duration(seconds: 5)).catchError((_) => http.Response('', 500)),
         ),
       );
 
@@ -1921,31 +2061,56 @@ class GeminiOutingService {
     }
   }
 
+  /// rankPreference: "DISTANCE" 時に地名を含めない純粋カテゴリ検索語リストを返す
+  static List<String> _buildPureDistanceQueries(SpotCategory? category) {
+    switch (category) {
+      case SpotCategory.dining:
+      case SpotCategory.gourmet:
+        return const [
+          'ランチ 食事処 レストラン 食堂 カフェ',
+          'ご当地グルメ 名物料理 定食 ラーメン 道の駅',
+        ];
+      case SpotCategory.tourism:
+        return const [
+          '観光スポット 名所 展望台 道の駅',
+          '絶景 史跡 城跡 景勝地 ドライブスポット',
+        ];
+      case SpotCategory.park:
+        return const [
+          '大型公園 総合公園 運動公園 広場',
+          '森林公園 フィールドアスレチック 大型遊具 自然公園',
+        ];
+      case SpotCategory.smallPark:
+        return const [
+          '公園 児童公園 緑地 広場',
+          '近隣公園 親水公園 芝生広場 遊具',
+        ];
+      case SpotCategory.indoor:
+        return const [
+          '科学館 博物館 水族館 美術館 屋内遊び場',
+          'プラネタリウム 児童館 体験施設 記念館 ショッピングモール',
+        ];
+      case SpotCategory.onsen:
+        return const [
+          '日帰り温泉 温泉 スーパー銭湯 銭湯',
+          '露天風呂 サウナ スパ 共同浴場 足湯',
+        ];
+      case SpotCategory.sightseeing:
+        return const [
+          '神社 寺院 仏閣',
+          '八幡宮 稲荷神社 東照宮 観音 大社',
+        ];
+      default:
+        return const ['観光スポット 大きな公園 屋内遊び場 博物館'];
+    }
+  }
+
   /// rankPreference: "DISTANCE" 時に地名を含めない純粋カテゴリ検索語を返す
   static String buildPureDistanceQueryForTesting(SpotCategory? category) =>
       _buildPureDistanceQuery(category);
 
-  static String _buildPureDistanceQuery(SpotCategory? category) {
-    switch (category) {
-      case SpotCategory.dining:
-      case SpotCategory.gourmet:
-        return 'ランチ 食事処 レストラン 食堂 カフェ';
-      case SpotCategory.tourism:
-        return '観光スポット 名所 展望台 道の駅';
-      case SpotCategory.park:
-        return '大型公園 総合公園 運動公園 広場';
-      case SpotCategory.smallPark:
-        return '公園 児童公園 緑地 広場';
-      case SpotCategory.indoor:
-        return '科学館 博物館 水族館 美術館 屋内遊び場';
-      case SpotCategory.onsen:
-        return '日帰り温泉 温泉 スーパー銭湯 銭湯';
-      case SpotCategory.sightseeing:
-        return '神社 寺院 仏閣';
-      default:
-        return '観光スポット 大きな公園 屋内遊び場 博物館';
-    }
-  }
+  static String _buildPureDistanceQuery(SpotCategory? category) =>
+      _buildPureDistanceQueries(category).first;
 
   /// テスト用：Google Places 検索時の地域判定・検索クエリ組み立て結果を返す
   static ({
@@ -1954,6 +2119,7 @@ class GeminiOutingService {
     String areaName,
     String specificKeyword,
     List<String> queries,
+    List<int> maxResultCounts,
   }) resolvePlacesSearchPlanForTesting({
     required String query,
     TohokuRegion selectedRegion = TohokuRegion.miyagi,
@@ -1978,6 +2144,7 @@ class GeminiOutingService {
       areaName: plan.areaName,
       specificKeyword: plan.specificKeyword,
       queries: plan.queryTasks.map((t) => t.$2).toList(),
+      maxResultCounts: plan.queryTasks.map((t) => t.$4).toList(),
     );
   }
 
@@ -2070,7 +2237,8 @@ class GeminiOutingService {
 
     // 現在地検索・地図周辺検索かつ具体キーワードなし時は、距離優先（地名なし純粋カテゴリ）のみを実行し、
     // 「すべて」（カテゴリ未選択）時はランチを除いた3ジャンル（観光地・大きな公園・屋内スポット）を
-    // 各10件ずつ並列取得して公園偏りを防ぐ
+    // 各20件ずつ並列取得して公園偏りを防ぎつつ取得件数を最大化（API回数増なし）
+    // 単一ジャンル選択時も2本の補完的な純粋距離クエリを各20件並列取得して周辺スポットを網羅する
     final useDistanceFirst = isMapSearch &&
         specificKeyword.isEmpty &&
         resolvedExternalArea == null;
@@ -2083,11 +2251,13 @@ class GeminiOutingService {
             SpotCategory.park,
             SpotCategory.indoor,
           ]) {
-            queryTasks.add((c, _buildPureDistanceQuery(c), true, 10));
+            queryTasks.add((c, _buildPureDistanceQuery(c), true, 20));
           }
           return;
         }
-        queryTasks.add((cat, _buildPureDistanceQuery(cat), true, 20));
+        for (final q in _buildPureDistanceQueries(cat)) {
+          queryTasks.add((cat, q, true, 20));
+        }
         return;
       }
       final rawQueries = _buildCategorySearchQueries(

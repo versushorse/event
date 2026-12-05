@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:weekend_outing_web/data/cached_events_data.dart';
 import 'package:weekend_outing_web/main.dart';
 import 'package:weekend_outing_web/models/outing_spot.dart';
 import 'package:weekend_outing_web/services/gemini_service.dart';
@@ -30,8 +31,9 @@ void main() {
     expect(find.text('地元グルメ・食事処'), findsWidgets);
     expect(find.text('観光地・名所'), findsWidgets);
     expect(find.text('温泉・日帰り銭湯'), findsWidgets);
+    expect(find.text('Googleで宮城県のイベント検索'), findsOneWidget);
 
-    // 夫婦の好みAIナビが表示されていることを確認（非Web＝Android版）
+    // 夫婦の好みAIナビが初期表示で出ないことを確認
     expect(find.text('夫婦の好みAIナビ'), findsNothing);
 
     // 下部ナビゲーションのタブが表示されていることを確認
@@ -575,5 +577,82 @@ void main() {
     );
     expect(nearbyRamenPlan.queryRegion, isNull);
     expect(nearbyRamenPlan.isMapSearch, isTrue);
+  });
+
+  test('Googleイベント検索URL生成とマルシェ等イベント候補の正規化テスト', () {
+    final searchUrl = GeminiOutingService.buildGoogleEventSearchUrl(
+      areaName: '宮城・仙台・泉エリア',
+    );
+    expect(searchUrl, startsWith('https://www.google.com/search?q='));
+    expect(
+      Uri.decodeComponent(searchUrl),
+      contains('宮城・仙台・泉エリア 週末 イベント 子ども 家族'),
+    );
+
+    final base = GeminiOutingService.getInitialSpots().first;
+    final diningEvent = base.copyWith(
+      id: 'marche_1',
+      title: '週末パンマルシェ',
+      category: SpotCategory.dining,
+    );
+    final normalEvent = base.copyWith(
+      id: 'ev_1',
+      title: 'イルミネーション祭',
+      category: SpotCategory.event,
+    );
+
+    final normalized = GeminiOutingService.normalizeEventCandidatesForTesting(
+      [diningEvent, normalEvent],
+      targetCategory: SpotCategory.event,
+    );
+    expect(normalized.length, 2);
+    expect(normalized.every((s) => s.category == SpotCategory.event), isTrue);
+  });
+
+  test('現在地検索（すべて・単一ジャンル）の取得上限20件＆複数距離クエリ展開テスト', () {
+    const sendaiLat = 38.2682;
+    const sendaiLng = 140.8694;
+
+    // 1. 「現在地」＋「すべて」：3ジャンル各20件（計60件枠）を取得
+    final allPlan = GeminiOutingService.resolvePlacesSearchPlanForTesting(
+      query: '',
+      searchCenterLat: sendaiLat,
+      searchCenterLng: sendaiLng,
+    );
+    expect(allPlan.isMapSearch, isTrue);
+    expect(allPlan.queries.length, 3);
+    expect(allPlan.maxResultCounts, equals([20, 20, 20]));
+
+    // 2. 「現在地」＋単一ジャンル：補完的な純粋距離クエリ2本×20件（地名を含まない）
+    for (final cat in [
+      SpotCategory.park,
+      SpotCategory.tourism,
+      SpotCategory.dining,
+    ]) {
+      final catPlan = GeminiOutingService.resolvePlacesSearchPlanForTesting(
+        query: '',
+        targetCategory: cat,
+        searchCenterLat: sendaiLat,
+        searchCenterLng: sendaiLng,
+      );
+      expect(catPlan.isMapSearch, isTrue);
+      expect(catPlan.queries.length, 2);
+      expect(catPlan.maxResultCounts, equals([20, 20]));
+      expect(catPlan.queries.every((q) => !q.contains('仙台') && !q.contains('宮城')), isTrue);
+    }
+  });
+
+  test('Web用キャッシュイベントマスターに最新データ＆宮城県45件以上が格納されているテスト', () {
+    final allCached = CachedEventsData.getAllSpots();
+    expect(allCached, isNotEmpty);
+
+    final miyagiCount = allCached.where((s) {
+      return s.address.contains('宮城県') ||
+          s.title.contains('宮城県') ||
+          s.subtitle.contains('宮城県') ||
+          s.sourceInfo.contains('仙台') ||
+          s.sourceInfo.contains('せんだい');
+    }).length;
+    expect(miyagiCount, greaterThanOrEqualTo(45));
   });
 }
