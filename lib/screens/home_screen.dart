@@ -2144,7 +2144,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    '週末どこ行く？AIナビ',
+                    '週末どこ行く？',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.bold),

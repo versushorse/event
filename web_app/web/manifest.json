@@ -1,11 +1,11 @@
 {
-    "name": "週末どこ行く？AIナビ",
-    "short_name": "週末AIナビ",
+    "name": "週末どこ行く？",
+    "short_name": "週末どこ行く？",
     "start_url": "./",
     "display": "standalone",
     "background_color": "#FDF4E2",
     "theme_color": "#FDF4E2",
-    "description": "東北6県のお出かけスポット・イベント・ドライブ計画をAIがサポートする週末ナビ",
+    "description": "全国のお出かけスポット・イベント・ドライブ計画をサポートする週末お出かけアプリ",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

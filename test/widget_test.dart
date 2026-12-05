@@ -24,7 +24,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // アプリタイトルと現在地・地域変更・ジャンルボタンが表示されていることを確認
-    expect(find.text('週末どこ行く？AIナビ'), findsOneWidget);
+    expect(find.text('週末どこ行く？'), findsOneWidget);
     expect(find.text('現在地'), findsOneWidget);
     expect(find.text('地域変更'), findsOneWidget);
     expect(find.text('期間限定イベント'), findsWidgets);
