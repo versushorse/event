@@ -699,4 +699,37 @@ void main() {
     expect(find.byTooltip('クリア'), findsNothing);
     expect(find.text('🔍 本日の検索 残り10回'), findsOneWidget);
   });
+
+  test('現在地検索（すべて・単一ジャンル）の取得上限20件＆複数距離クエリ展開テスト', () {
+    const sendaiLat = 38.2682;
+    const sendaiLng = 140.8694;
+
+    // 1. 「現在地」＋「すべて」：3ジャンル各20件（計60件枠）を取得
+    final allPlan = GeminiOutingService.resolvePlacesSearchPlanForTesting(
+      query: '',
+      searchCenterLat: sendaiLat,
+      searchCenterLng: sendaiLng,
+    );
+    expect(allPlan.isMapSearch, isTrue);
+    expect(allPlan.queries.length, 3);
+    expect(allPlan.maxResultCounts, equals([20, 20, 20]));
+
+    // 2. 「現在地」＋単一ジャンル：補完的な純粋距離クエリ2本×20件（地名を含まない）
+    for (final cat in [
+      SpotCategory.park,
+      SpotCategory.tourism,
+      SpotCategory.dining,
+    ]) {
+      final catPlan = GeminiOutingService.resolvePlacesSearchPlanForTesting(
+        query: '',
+        targetCategory: cat,
+        searchCenterLat: sendaiLat,
+        searchCenterLng: sendaiLng,
+      );
+      expect(catPlan.isMapSearch, isTrue);
+      expect(catPlan.queries.length, 2);
+      expect(catPlan.maxResultCounts, equals([20, 20]));
+      expect(catPlan.queries.every((q) => !q.contains('仙台') && !q.contains('宮城')), isTrue);
+    }
+  });
 }

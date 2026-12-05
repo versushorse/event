@@ -986,31 +986,56 @@ class GeminiOutingService {
     }
   }
 
+  /// rankPreference: "DISTANCE" 時に地名を含めない純粋カテゴリ検索語リストを返す
+  static List<String> _buildPureDistanceQueries(SpotCategory? category) {
+    switch (category) {
+      case SpotCategory.dining:
+      case SpotCategory.gourmet:
+        return const [
+          'ランチ 食事処 レストラン 食堂 カフェ',
+          'ご当地グルメ 名物料理 定食 ラーメン 道の駅',
+        ];
+      case SpotCategory.tourism:
+        return const [
+          '観光スポット 名所 展望台 道の駅',
+          '絶景 史跡 城跡 景勝地 ドライブスポット',
+        ];
+      case SpotCategory.park:
+        return const [
+          '大型公園 総合公園 運動公園 広場',
+          '森林公園 フィールドアスレチック 大型遊具 自然公園',
+        ];
+      case SpotCategory.smallPark:
+        return const [
+          '公園 児童公園 緑地 広場',
+          '近隣公園 親水公園 芝生広場 遊具',
+        ];
+      case SpotCategory.indoor:
+        return const [
+          '科学館 博物館 水族館 美術館 屋内遊び場',
+          'プラネタリウム 児童館 体験施設 記念館 ショッピングモール',
+        ];
+      case SpotCategory.onsen:
+        return const [
+          '日帰り温泉 温泉 スーパー銭湯 銭湯',
+          '露天風呂 サウナ スパ 共同浴場 足湯',
+        ];
+      case SpotCategory.sightseeing:
+        return const [
+          '神社 寺院 仏閣',
+          '八幡宮 稲荷神社 東照宮 観音 大社',
+        ];
+      default:
+        return const ['観光スポット 大きな公園 屋内遊び場 博物館'];
+    }
+  }
+
   /// rankPreference: "DISTANCE" 時に地名を含めない純粋カテゴリ検索語を返す
   static String buildPureDistanceQueryForTesting(SpotCategory? category) =>
       _buildPureDistanceQuery(category);
 
-  static String _buildPureDistanceQuery(SpotCategory? category) {
-    switch (category) {
-      case SpotCategory.dining:
-      case SpotCategory.gourmet:
-        return 'ランチ 食事処 レストラン 食堂 カフェ';
-      case SpotCategory.tourism:
-        return '観光スポット 名所 展望台 道の駅';
-      case SpotCategory.park:
-        return '大型公園 総合公園 運動公園 広場';
-      case SpotCategory.smallPark:
-        return '公園 児童公園 緑地 広場';
-      case SpotCategory.indoor:
-        return '科学館 博物館 水族館 美術館 屋内遊び場';
-      case SpotCategory.onsen:
-        return '日帰り温泉 温泉 スーパー銭湯 銭湯';
-      case SpotCategory.sightseeing:
-        return '神社 寺院 仏閣';
-      default:
-        return '観光スポット 大きな公園 屋内遊び場 博物館';
-    }
-  }
+  static String _buildPureDistanceQuery(SpotCategory? category) =>
+      _buildPureDistanceQueries(category).first;
 
   /// テスト用：Google Places 検索時の地域判定・検索クエリ組み立て結果を返す
   static ({
@@ -1019,6 +1044,7 @@ class GeminiOutingService {
     String areaName,
     String specificKeyword,
     List<String> queries,
+    List<int> maxResultCounts,
   }) resolvePlacesSearchPlanForTesting({
     required String query,
     TohokuRegion selectedRegion = TohokuRegion.tokyo,
@@ -1043,6 +1069,7 @@ class GeminiOutingService {
       areaName: plan.areaName,
       specificKeyword: plan.specificKeyword,
       queries: plan.queryTasks.map((t) => t.$2).toList(),
+      maxResultCounts: plan.queryTasks.map((t) => t.$4).toList(),
     );
   }
 
@@ -1134,7 +1161,8 @@ class GeminiOutingService {
 
     // 現在地検索・地図周辺検索かつ具体キーワードなし時は、距離優先（地名なし純粋カテゴリ）のみを実行し、
     // 「すべて」（カテゴリ未選択）時はランチを除いた3ジャンル（観光地・大きな公園・屋内スポット）を
-    // 各10件ずつ並列取得して公園偏りを防ぐ
+    // 各20件ずつ並列取得して公園偏りを防ぎつつ取得件数を最大化（API回数増なし）
+    // 単一ジャンル選択時も2本の補完的な純粋距離クエリを各20件並列取得して周辺スポットを網羅する
     final useDistanceFirst = isMapSearch &&
         specificKeyword.isEmpty &&
         resolvedExternalArea == null;
@@ -1147,11 +1175,13 @@ class GeminiOutingService {
             SpotCategory.park,
             SpotCategory.indoor,
           ]) {
-            queryTasks.add((c, _buildPureDistanceQuery(c), true, 10));
+            queryTasks.add((c, _buildPureDistanceQuery(c), true, 20));
           }
           return;
         }
-        queryTasks.add((cat, _buildPureDistanceQuery(cat), true, 20));
+        for (final q in _buildPureDistanceQueries(cat)) {
+          queryTasks.add((cat, q, true, 20));
+        }
         return;
       }
       final rawQueries = _buildCategorySearchQueries(
