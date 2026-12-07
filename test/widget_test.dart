@@ -40,8 +40,9 @@ void main() {
     expect(find.text('温泉・日帰り銭湯'), findsNothing);
     expect(find.text('神社仏閣'), findsNothing);
 
-    // 現在地ボタン（左端）と地域変更ボタン（右端）が表示されていることを確認
+    // 現在地ボタン（左端）と検索範囲（標準5km）と地域変更ボタン（右端）が表示されていることを確認
     expect(find.text('現在地'), findsOneWidget);
+    expect(find.text('📏 範囲: 5km'), findsOneWidget);
     expect(find.text('地域変更'), findsOneWidget);
 
     // 期間限定イベントのスクレイピングを終了し、Google検索ショートカットへ移行していることを確認
@@ -714,5 +715,49 @@ void main() {
       expect(catPlan.maxResultCounts, equals([20, 20]));
       expect(catPlan.queries.every((q) => !q.contains('仙台') && !q.contains('宮城')), isTrue);
     }
+  });
+
+  test('検索範囲設定（デフォルト5km・5段階）とNearby Search併用プランの検証テスト', () {
+    expect(GeminiOutingService.defaultSearchRadiusKm, 5);
+    expect(GeminiOutingService.searchRadiusOptionsKm, equals([1, 3, 5, 10, 30]));
+
+    const sendaiLat = 38.2682;
+    const sendaiLng = 140.8694;
+
+    // 1. 「現在地」＋「食事処」（半径3km）：Nearby Search + Text Search の2本、各20件、公式Table Aタイプ完備
+    final diningPlan = GeminiOutingService.resolvePlacesSearchPlanForTesting(
+      query: '',
+      targetCategory: SpotCategory.dining,
+      searchCenterLat: sendaiLat,
+      searchCenterLng: sendaiLng,
+      searchRadiusKm: 3,
+    );
+    expect(diningPlan.isMapSearch, isTrue);
+    expect(diningPlan.biasRadiusMeters, 3000.0);
+    expect(diningPlan.hasNearbySearch, isTrue);
+    expect(diningPlan.maxResultCounts, equals([20, 20]));
+    final diningTypes = diningPlan.nearbyTypeGroups.expand((g) => g).toList();
+    expect(
+      diningTypes,
+      containsAll([
+        'restaurant',
+        'ramen_restaurant',
+        'japanese_restaurant',
+        'cafe',
+        'bakery',
+        'pastry_shop',
+      ]),
+    );
+
+    // 2. 「現在地」＋「すべて」（デフォルト5km）：3ジャンルすべて Nearby Search、各20件
+    final allPlan = GeminiOutingService.resolvePlacesSearchPlanForTesting(
+      query: '',
+      searchCenterLat: sendaiLat,
+      searchCenterLng: sendaiLng,
+    );
+    expect(allPlan.biasRadiusMeters, 5000.0);
+    expect(allPlan.hasNearbySearch, isTrue);
+    expect(allPlan.nearbyTypeGroups.length, 3);
+    expect(allPlan.maxResultCounts, equals([20, 20, 20]));
   });
 }

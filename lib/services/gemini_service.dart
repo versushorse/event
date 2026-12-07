@@ -24,6 +24,10 @@ class GeminiOutingService {
   static const bool enableGeminiAi = false;
   static String get _effectiveGeminiApiKey => '';
 
+  /// 検索範囲の選択肢（km）とデフォルト検索範囲（km）
+  static const List<int> searchRadiusOptionsKm = [1, 3, 5, 10, 30];
+  static const int defaultSearchRadiusKm = 5;
+
   static const List<String> _weekdayNames = ['', '月', '火', '水', '木', '金', '土', '日'];
 
   /// 基準日（省略時は今日）から見て「直近の週末（土曜日〜日曜日）」の日付範囲を返す
@@ -419,6 +423,7 @@ class GeminiOutingService {
     double? searchCenterLat,
     double? searchCenterLng,
     String? mapCenterLabel,
+    int searchRadiusKm = defaultSearchRadiusKm,
   }) async {
     final apiKey = _effectiveGeminiApiKey;
     final mapsKey = AppApiKeys.googleMapsApiKey.trim();
@@ -487,6 +492,7 @@ class GeminiOutingService {
           mapCenterLabel: effectiveMapCenterLabel,
           targetCategory: singleCategory,
           targetCategories: effectiveCategories,
+          searchRadiusKm: searchRadiusKm,
         );
         if (placesResult != null && placesResult.spots.isNotEmpty) {
           final finalSpots = placesResult.spots;
@@ -986,6 +992,81 @@ class GeminiOutingService {
     }
   }
 
+  /// テスト用：Nearby Search (New) の公式Table A対象タイプ一覧を返す
+  static List<String> buildNearbyIncludedTypesForTesting(
+    SpotCategory? category,
+  ) =>
+      _buildNearbyIncludedTypes(category);
+
+  /// Google Places API (New) searchNearby 用の公式Table Aタイプマッピング
+  static List<String> _buildNearbyIncludedTypes(SpotCategory? category) {
+    switch (category) {
+      case SpotCategory.dining:
+      case SpotCategory.gourmet:
+        return const [
+          'restaurant',
+          'ramen_restaurant',
+          'japanese_restaurant',
+          'cafe',
+          'bakery',
+          'pastry_shop',
+          'cake_shop',
+        ];
+      case SpotCategory.park:
+        return const [
+          'national_park',
+          'state_park',
+          'city_park',
+          'park',
+          'botanical_garden',
+          'zoo',
+        ];
+      case SpotCategory.smallPark:
+        return const [
+          'playground',
+          'park',
+          'city_park',
+          'garden',
+        ];
+      case SpotCategory.tourism:
+        return const [
+          'tourist_attraction',
+          'observation_deck',
+          'historical_landmark',
+          'monument',
+          'visitor_center',
+          'rest_stop',
+          'botanical_garden',
+          'zoo',
+        ];
+      case SpotCategory.indoor:
+        return const [
+          'museum',
+          'art_museum',
+          'history_museum',
+          'aquarium',
+          'indoor_playground',
+          'shopping_mall',
+          'amusement_center',
+          'bowling_alley',
+        ];
+      case SpotCategory.onsen:
+        return const [
+          'public_bath',
+          'spa',
+          'sauna',
+          'japanese_inn',
+        ];
+      case SpotCategory.sightseeing:
+        return const [
+          'shinto_shrine',
+          'buddhist_temple',
+        ];
+      default:
+        return const ['tourist_attraction', 'park', 'museum'];
+    }
+  }
+
   /// rankPreference: "DISTANCE" 時に地名を含めない純粋カテゴリ検索語リストを返す
   static List<String> _buildPureDistanceQueries(SpotCategory? category) {
     switch (category) {
@@ -1045,6 +1126,9 @@ class GeminiOutingService {
     String specificKeyword,
     List<String> queries,
     List<int> maxResultCounts,
+    double biasRadiusMeters,
+    bool hasNearbySearch,
+    List<List<String>> nearbyTypeGroups,
   }) resolvePlacesSearchPlanForTesting({
     required String query,
     TohokuRegion selectedRegion = TohokuRegion.tokyo,
@@ -1053,6 +1137,7 @@ class GeminiOutingService {
     String? mapCenterLabel,
     SpotCategory? targetCategory,
     Set<SpotCategory>? targetCategories,
+    int searchRadiusKm = defaultSearchRadiusKm,
   }) {
     final plan = _resolvePlacesSearchPlan(
       query: query,
@@ -1062,14 +1147,27 @@ class GeminiOutingService {
       mapCenterLabel: mapCenterLabel,
       targetCategory: targetCategory,
       targetCategories: targetCategories,
+      searchRadiusKm: searchRadiusKm,
     );
     return (
       queryRegion: plan.queryRegion,
       isMapSearch: plan.isMapSearch,
       areaName: plan.areaName,
       specificKeyword: plan.specificKeyword,
-      queries: plan.queryTasks.map((t) => t.$2).toList(),
-      maxResultCounts: plan.queryTasks.map((t) => t.$4).toList(),
+      queries: plan.queryTasks
+          .map(
+            (t) => t.textQuery.isNotEmpty
+                ? t.textQuery
+                : 'nearby:${t.nearbyTypes!.join(',')}',
+          )
+          .toList(),
+      maxResultCounts: plan.queryTasks.map((t) => t.maxResultCount).toList(),
+      biasRadiusMeters: plan.biasRadiusMeters,
+      hasNearbySearch: plan.queryTasks.any((t) => t.nearbyTypes != null),
+      nearbyTypeGroups: plan.queryTasks
+          .where((t) => t.nearbyTypes != null)
+          .map((t) => t.nearbyTypes!)
+          .toList(),
     );
   }
 
@@ -1086,9 +1184,16 @@ class GeminiOutingService {
     String specificKeyword,
     double biasLat,
     double biasLng,
+    int effectiveRadiusKm,
     double biasRadiusMeters,
     bool applyLocationBias,
-    List<(SpotCategory?, String, bool, int)> queryTasks,
+    List<({
+      SpotCategory? category,
+      String textQuery,
+      List<String>? nearbyTypes,
+      bool rankByDistance,
+      int maxResultCount,
+    })> queryTasks,
   }) _resolvePlacesSearchPlan({
     required String query,
     required TohokuRegion selectedRegion,
@@ -1098,6 +1203,7 @@ class GeminiOutingService {
     String? mapCenterLabel,
     SpotCategory? targetCategory,
     Set<SpotCategory>? targetCategories,
+    int searchRadiusKm = defaultSearchRadiusKm,
   }) {
     final cleanQuery = query
         .replaceAll(RegExp(r'[🎪🍠🍽️📸🏃♨️🏛️🌳⛩️🍔👶👦☔✨📍🚗🍎⛰️🌾🍒🍑]'), '')
@@ -1154,19 +1260,26 @@ class GeminiOutingService {
     final queryPrefix =
         specificKeyword.isNotEmpty ? '$areaName $specificKeyword' : areaName;
 
-    final double biasRadiusMeters = (effectiveCategories.length == 1 &&
-            effectiveCategories.first == SpotCategory.smallPark)
-        ? (isMapSearch ? 12000.0 : 25000.0)
-        : (isMapSearch ? 22000.0 : 48000.0);
+    final int effectiveRadiusKm = searchRadiusKm.clamp(1, 50);
+    final double biasRadiusMeters = isMapSearch
+        ? effectiveRadiusKm * 1000.0
+        : ((effectiveCategories.length == 1 &&
+                effectiveCategories.first == SpotCategory.smallPark)
+            ? 25000.0
+            : 48000.0);
 
-    // 現在地検索・地図周辺検索かつ具体キーワードなし時は、距離優先（地名なし純粋カテゴリ）のみを実行し、
-    // 「すべて」（カテゴリ未選択）時はランチを除いた3ジャンル（観光地・大きな公園・屋内スポット）を
-    // 各20件ずつ並列取得して公園偏りを防ぎつつ取得件数を最大化（API回数増なし）
-    // 単一ジャンル選択時も2本の補完的な純粋距離クエリを各20件並列取得して周辺スポットを網羅する
+    // 現在地検索・地図周辺検索かつ具体キーワードなし時は、Nearby Search と純粋距離 Text Search を併用し、
+    // 指定半径内の実在店舗・施設を距離順に漏れなく取得（リクエスト総数は従来と同等でコスト増なし）
     final useDistanceFirst = isMapSearch &&
         specificKeyword.isEmpty &&
         resolvedExternalArea == null;
-    final queryTasks = <(SpotCategory?, String, bool, int)>[];
+    final queryTasks = <({
+      SpotCategory? category,
+      String textQuery,
+      List<String>? nearbyTypes,
+      bool rankByDistance,
+      int maxResultCount,
+    })>[];
     void addCategoryQueries(SpotCategory? cat) {
       if (useDistanceFirst) {
         if (cat == null) {
@@ -1175,13 +1288,32 @@ class GeminiOutingService {
             SpotCategory.park,
             SpotCategory.indoor,
           ]) {
-            queryTasks.add((c, _buildPureDistanceQuery(c), true, 20));
+            queryTasks.add((
+              category: c,
+              textQuery: '',
+              nearbyTypes: _buildNearbyIncludedTypes(c),
+              rankByDistance: true,
+              maxResultCount: 20,
+            ));
           }
           return;
         }
-        for (final q in _buildPureDistanceQueries(cat)) {
-          queryTasks.add((cat, q, true, 20));
-        }
+        // 1本目：Nearby Search（公式Table Aタイプ指定＋厳密な範囲制限＋距離順）
+        queryTasks.add((
+          category: cat,
+          textQuery: '',
+          nearbyTypes: _buildNearbyIncludedTypes(cat),
+          rankByDistance: true,
+          maxResultCount: 20,
+        ));
+        // 2本目：補完用の純粋距離 Text Search
+        queryTasks.add((
+          category: cat,
+          textQuery: _buildPureDistanceQuery(cat),
+          nearbyTypes: null,
+          rankByDistance: true,
+          maxResultCount: 20,
+        ));
         return;
       }
       final rawQueries = _buildCategorySearchQueries(
@@ -1191,7 +1323,13 @@ class GeminiOutingService {
         rawQuery: cleanQuery,
       );
       for (final q in rawQueries) {
-        queryTasks.add((cat, q, false, 20));
+        queryTasks.add((
+          category: cat,
+          textQuery: q,
+          nearbyTypes: null,
+          rankByDistance: false,
+          maxResultCount: 20,
+        ));
       }
     }
 
@@ -1215,10 +1353,104 @@ class GeminiOutingService {
       specificKeyword: specificKeyword,
       biasLat: biasLat,
       biasLng: biasLng,
+      effectiveRadiusKm: effectiveRadiusKm,
       biasRadiusMeters: biasRadiusMeters,
       applyLocationBias: isMapSearch || specificKeyword.isEmpty,
       queryTasks: queryTasks,
     );
+  }
+
+  static const String _placesFieldMask =
+      'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.editorialSummary,places.parkingOptions,places.goodForChildren,places.regularOpeningHours.weekdayDescriptions,places.reviews,places.types,places.websiteUri,places.googleMapsUri';
+
+  /// Places API (New) の Text Search / Nearby Search タスク群を並列実行する
+  /// HTTP 400 / 403 / 429 発生時はガードレールに従い自動リトライせず hadApiError を立てる
+  static Future<({
+    List<(SpotCategory?, Map<String, dynamic>)> entries,
+    bool hadApiError,
+  })> _executePlacesTasks({
+    required String mapsApiKey,
+    required List<({
+      SpotCategory? category,
+      String textQuery,
+      List<String>? nearbyTypes,
+      bool rankByDistance,
+      int maxResultCount,
+    })> queryTasks,
+    required double biasLat,
+    required double biasLng,
+    required double radiusMeters,
+    required bool applyLocationBias,
+  }) async {
+    final textUri = Uri.parse('https://places.googleapis.com/v1/places:searchText');
+    final nearbyUri = Uri.parse('https://places.googleapis.com/v1/places:searchNearby');
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      'X-Goog-Api-Key': mapsApiKey,
+      'X-Goog-FieldMask': _placesFieldMask,
+      'X-Goog-Maps-Solution-ID': 'gmp_git_agentskills_v1',
+    };
+
+    final responses = await Future.wait(
+      queryTasks.map((task) {
+        final isNearby = task.nearbyTypes != null && task.nearbyTypes!.isNotEmpty;
+        final uri = isNearby ? nearbyUri : textUri;
+        final reqBody = isNearby
+            ? <String, dynamic>{
+                'includedTypes': task.nearbyTypes,
+                'languageCode': 'ja',
+                'maxResultCount': task.maxResultCount,
+                'rankPreference': task.rankByDistance ? 'DISTANCE' : 'POPULARITY',
+                'locationRestriction': {
+                  'circle': {
+                    'center': {'latitude': biasLat, 'longitude': biasLng},
+                    'radius': radiusMeters.clamp(1.0, 50000.0),
+                  },
+                },
+              }
+            : <String, dynamic>{
+                'textQuery': task.textQuery,
+                'languageCode': 'ja',
+                'maxResultCount': task.maxResultCount,
+                if (task.rankByDistance) 'rankPreference': 'DISTANCE',
+                if (applyLocationBias)
+                  'locationBias': {
+                    'circle': {
+                      'center': {'latitude': biasLat, 'longitude': biasLng},
+                      'radius': radiusMeters.clamp(1.0, 50000.0),
+                    },
+                  },
+              };
+        return http
+            .post(uri, headers: headers, body: jsonEncode(reqBody))
+            .timeout(const Duration(seconds: 8))
+            .catchError((_) => http.Response('', 500));
+      }),
+    );
+
+    final entries = <(SpotCategory?, Map<String, dynamic>)>[];
+    var hadApiError = false;
+    for (var i = 0; i < responses.length; i++) {
+      final response = responses[i];
+      final sourceCat = queryTasks[i].category;
+      if (response.statusCode == 400 ||
+          response.statusCode == 403 ||
+          response.statusCode == 429) {
+        hadApiError = true;
+        continue;
+      }
+      if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+        final decoded =
+            jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+        final items = decoded['places'] as List<dynamic>? ?? [];
+        for (final item in items) {
+          if (item is Map<String, dynamic>) {
+            entries.add((sourceCat, item));
+          }
+        }
+      }
+    }
+    return (entries: entries, hadApiError: hadApiError);
   }
 
   // ===========================================================================
@@ -1238,6 +1470,7 @@ class GeminiOutingService {
     String? mapCenterLabel,
     SpotCategory? targetCategory,
     Set<SpotCategory>? targetCategories,
+    int searchRadiusKm = defaultSearchRadiusKm,
   }) async {
     final startLat = userLat ?? 38.3866;
     final startLng = userLng ?? 140.8712;
@@ -1251,6 +1484,7 @@ class GeminiOutingService {
       mapCenterLabel: mapCenterLabel,
       targetCategory: targetCategory,
       targetCategories: targetCategories,
+      searchRadiusKm: searchRadiusKm,
     );
     final effectiveCategories = plan.effectiveCategories;
     final effectiveRegion = plan.effectiveSelectedRegion;
@@ -1259,74 +1493,21 @@ class GeminiOutingService {
     final specificKeyword = plan.specificKeyword;
     final queryTasks = plan.queryTasks;
 
-    final uri = Uri.parse('https://places.googleapis.com/v1/places:searchText');
-    final requests = queryTasks.map((task) {
-      final reqBody = <String, dynamic>{
-        'textQuery': task.$2,
-        'languageCode': 'ja',
-        'maxResultCount': task.$4,
-      };
-      if (task.$3) {
-        reqBody['rankPreference'] = 'DISTANCE';
-      }
-      // 地図中心検索、または県名のみの全体検索（具体ワードなし）時は locationBias を付与
-      if (plan.applyLocationBias) {
-        reqBody['locationBias'] = {
-          'circle': {
-            'center': {
-              'latitude': plan.biasLat,
-              'longitude': plan.biasLng,
-            },
-            'radius': plan.biasRadiusMeters,
-          },
-        };
-      }
-      return reqBody;
-    }).toList();
-
-    final placeEntries = <(SpotCategory?, Map<String, dynamic>)>[];
-    final responses = await Future.wait(
-      requests.map(
-        (reqBody) => http
-            .post(
-              uri,
-              headers: {
-                'Content-Type': 'application/json',
-                'X-Goog-Api-Key': mapsApiKey,
-                'X-Goog-FieldMask':
-                    'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.editorialSummary,places.parkingOptions,places.goodForChildren,places.regularOpeningHours.weekdayDescriptions,places.reviews,places.types,places.websiteUri,places.googleMapsUri',
-              },
-              body: jsonEncode(reqBody),
-            )
-            .timeout(const Duration(seconds: 8))
-            .catchError((_) => http.Response('', 500)),
-      ),
+    final firstRun = await _executePlacesTasks(
+      mapsApiKey: mapsApiKey,
+      queryTasks: queryTasks,
+      biasLat: plan.biasLat,
+      biasLng: plan.biasLng,
+      radiusMeters: plan.biasRadiusMeters,
+      applyLocationBias: plan.applyLocationBias,
     );
-
-    for (var i = 0; i < responses.length; i++) {
-      final response = responses[i];
-      final sourceCat = queryTasks[i].$1;
-      if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
-        final decoded =
-            jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-        final items = decoded['places'] as List<dynamic>? ?? [];
-        for (final item in items) {
-          if (item is Map<String, dynamic>) {
-            placeEntries.add((sourceCat, item));
-          }
-        }
-      }
-    }
-
-    if (placeEntries.isEmpty) {
-      return null;
-    }
-
+    final hadApiError = firstRun.hadApiError;
     final dateRangeText = formatDateRange(targetDateRange);
     final liveSpots = <OutingSpot>[];
     final seenPlaceIds = <String>{};
 
-    for (final entry in placeEntries) {
+    void appendEntries(List<(SpotCategory?, Map<String, dynamic>)> placeEntries) {
+      for (final entry in placeEntries) {
       final sourceCat = entry.$1;
       final raw = entry.$2;
 
@@ -1554,27 +1735,86 @@ class GeminiOutingService {
         ),
       );
     }
+    }
 
-    if (liveSpots.isEmpty) return null;
+    appendEntries(firstRun.entries);
 
     var filteredSpots = liveSpots;
     bool usedFarKeywordFallback = false;
+    int? expandedFallbackKm;
     if (isMapSearch) {
       final centerLat = plan.effectiveSearchCenterLat!;
       final centerLng = plan.effectiveSearchCenterLng!;
-      final nearbySpots = liveSpots.where((s) {
-        final distFromMapCenter = LocationService.calculateDistanceKm(
-          startLat: centerLat,
-          startLng: centerLng,
-          endLat: s.latitude,
-          endLng: s.longitude,
-        );
-        return distFromMapCenter <= 45.0;
-      }).toList();
-      if (specificKeyword.isEmpty || nearbySpots.isNotEmpty) {
-        filteredSpots = nearbySpots;
+      if (specificKeyword.isEmpty) {
+        final withinSelected = liveSpots.where((s) {
+          final distFromMapCenter = LocationService.calculateDistanceKm(
+            startLat: centerLat,
+            startLng: centerLng,
+            endLat: s.latitude,
+            endLng: s.longitude,
+          );
+          return distFromMapCenter <= plan.effectiveRadiusKm;
+        }).toList();
+
+        if (withinSelected.length >= 3) {
+          filteredSpots = withinSelected;
+        } else {
+          final expandedKm = plan.effectiveRadiusKm < 10 ? 15 : 30;
+          var expandedList = liveSpots.where((s) {
+            final d = LocationService.calculateDistanceKm(
+              startLat: centerLat,
+              startLng: centerLng,
+              endLat: s.latitude,
+              endLng: s.longitude,
+            );
+            return d <= expandedKm;
+          }).toList();
+
+          if (expandedList.length < 3 &&
+              !hadApiError &&
+              plan.effectiveRadiusKm < 30) {
+            final extraRun = await _executePlacesTasks(
+              mapsApiKey: mapsApiKey,
+              queryTasks: queryTasks,
+              biasLat: plan.biasLat,
+              biasLng: plan.biasLng,
+              radiusMeters: expandedKm * 1000.0,
+              applyLocationBias: plan.applyLocationBias,
+            );
+            appendEntries(extraRun.entries);
+            expandedList = liveSpots.where((s) {
+              final d = LocationService.calculateDistanceKm(
+                startLat: centerLat,
+                startLng: centerLng,
+                endLat: s.latitude,
+                endLng: s.longitude,
+              );
+              return d <= expandedKm;
+            }).toList();
+          }
+
+          if (expandedList.isNotEmpty) {
+            filteredSpots = expandedList;
+            expandedFallbackKm = expandedKm;
+          } else {
+            filteredSpots = withinSelected;
+          }
+        }
       } else {
-        usedFarKeywordFallback = true;
+        final nearbySpots = liveSpots.where((s) {
+          final distFromMapCenter = LocationService.calculateDistanceKm(
+            startLat: centerLat,
+            startLng: centerLng,
+            endLat: s.latitude,
+            endLng: s.longitude,
+          );
+          return distFromMapCenter <= 45.0;
+        }).toList();
+        if (nearbySpots.isNotEmpty) {
+          filteredSpots = nearbySpots;
+        } else {
+          usedFarKeywordFallback = true;
+        }
       }
     }
 
@@ -1612,9 +1852,11 @@ class GeminiOutingService {
     return AiSearchResult(
       aiSummaryComment: usedFarKeywordFallback
           ? '📍 【「$query」周辺】の【$genreLabel】を ${aggregatedSpots.length}件 取得しました！'
-          : (isMapSearch
-              ? '🗺️ 地図の表示エリア（${plan.areaName}）周辺にある【$genreLabel】を ${aggregatedSpots.length}件 取得しました！ピンをタップして「❤️」で登録できます。'
-              : '📍 【${plan.areaName}】の【$genreLabel】を ${aggregatedSpots.length}件 取得しました！'),
+          : (expandedFallbackKm != null
+              ? '📍 指定の半径${plan.effectiveRadiusKm}km圏内はスポットが少なかったため、周辺 ${expandedFallbackKm}km まで広げて【$genreLabel】を ${aggregatedSpots.length}件 取得しました！'
+              : (isMapSearch
+                  ? '🗺️ 地図の表示エリア（${plan.areaName}・半径${plan.effectiveRadiusKm}km以内）にある【$genreLabel】を ${aggregatedSpots.length}件 取得しました！ピンをタップして「❤️」で登録できます。'
+                  : '📍 【${plan.areaName}】の【$genreLabel】を ${aggregatedSpots.length}件 取得しました！')),
       spots: aggregatedSpots,
       isLiveAi: true,
     );

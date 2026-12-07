@@ -52,6 +52,13 @@ class _HomeScreenState extends State<HomeScreen> {
   static const String _prefKeyAutoRegions = 'auto_gps_regions_v2';
   static const String _prefKeyManualRegions = 'manual_favorite_regions_v2';
   static const String _prefKeyAutoRegionEnabled = 'auto_gps_region_enabled_v2';
+  static const String _prefSearchRadiusKmKey = 'search_radius_km';
+
+  /// 現在地・地図周辺検索の検索範囲（km：デフォルト5km）
+  int _searchRadiusKm = GeminiOutingService.defaultSearchRadiusKm;
+
+  /// 最後に現在地・地図中心検索を実行した中心座標（範囲サークル描画用）
+  LatLng? _lastSearchCenterLatLng;
 
   /// GPS現在地に応じて自動で切り替わる地方エリアのタブ一覧
   List<TohokuRegion> _autoRegions = [];
@@ -237,6 +244,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadCustomRegions();
     _loadCustomGenres();
     _loadPackingList();
+    _loadSearchRadius();
     _initMonetization();
     _initCoupleSync();
 
@@ -1158,6 +1166,121 @@ class _HomeScreenState extends State<HomeScreen> {
     await prefs.setBool(_prefKeyAutoRegionEnabled, autoEnabled);
   }
 
+  /// 保存済みの検索範囲（km）を読み込む
+  Future<void> _loadSearchRadius() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getInt(_prefSearchRadiusKmKey);
+      if (saved != null &&
+          GeminiOutingService.searchRadiusOptionsKm.contains(saved) &&
+          mounted) {
+        setState(() => _searchRadiusKm = saved);
+      }
+    } catch (_) {}
+  }
+
+  /// 検索範囲（km）を保存する
+  Future<void> _saveSearchRadius(int radiusKm) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_prefSearchRadiusKmKey, radiusKm);
+    } catch (_) {}
+  }
+
+  /// 検索範囲（km）に応じた適切な地図ズーム倍率を返す
+  double _zoomForSearchRadiusKm(int radiusKm) {
+    if (radiusKm <= 1) return 14.5;
+    if (radiusKm <= 3) return 13.2;
+    if (radiusKm <= 5) return 12.4;
+    if (radiusKm <= 10) return 11.4;
+    return 10.0;
+  }
+
+  /// 検索範囲（1km / 3km / 5km / 10km / 30km）を選択するボトムシート
+  Future<void> _showSearchRadiusSelectorSheet(
+    BuildContext context, {
+    required bool isFromMap,
+  }) async {
+    const options = <(int, String)>[
+      (1, '🚶 1km（徒歩圏・駅前）'),
+      (3, '🚲 3km（ご近所・車で約5分）'),
+      (5, '🚗 5km（標準・車で約10分）'),
+      (10, '🛣️ 10km（車で約20分）'),
+      (30, '🏔️ 30km（ドライブ広域）'),
+    ];
+    final selected = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetCtx) {
+        final cs = Theme.of(sheetCtx).colorScheme;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '📏 検索範囲を選択（現在地・地図周辺）',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '狭くするとすぐ近くのお店が漏れにくくなり、見当たらない場合は自動で広げて補完します',
+                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                ),
+                const SizedBox(height: 8),
+                ...options.map((opt) {
+                  final isCurrent = opt.$1 == _searchRadiusKm;
+                  return ListTile(
+                    dense: true,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    selected: isCurrent,
+                    selectedTileColor: cs.primaryContainer.withValues(alpha: 0.45),
+                    leading: Icon(
+                      isCurrent
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked,
+                      color: isCurrent ? cs.primary : cs.onSurfaceVariant,
+                    ),
+                    title: Text(
+                      opt.$2,
+                      style: TextStyle(
+                        fontWeight: isCurrent ? FontWeight.bold : FontWeight.w500,
+                      ),
+                    ),
+                    onTap: () => Navigator.of(sheetCtx).pop(opt.$1),
+                  );
+                }),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (selected == null || !mounted) return;
+    setState(() => _searchRadiusKm = selected);
+    await _saveSearchRadius(selected);
+    if (!mounted) return;
+
+    if (isFromMap) {
+      _mapController?.animateCamera(
+        CameraUpdate.newLatLngZoom(
+          _mapCenterLatLng,
+          _zoomForSearchRadiusKm(selected),
+        ),
+      );
+      await _runMapAreaSearch(
+        categories: _mapAreaCategories,
+        customQuery: _mapSearchController.text,
+      );
+    } else {
+      await _runAiSearch(null, _selectedCategory);
+    }
+  }
+
   /// 左端の「現在地」ボタンをタップしたときのGPS取得＆現在地周辺検索
   Future<void> _selectCurrentLocationAndSearch() async {
     setState(() {
@@ -1609,6 +1732,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
     setState(() {
       _isSearchingAi = true;
+      _lastSearchCenterLatLng =
+          _isCurrentLocationSelected && _currentLocation != null
+              ? LatLng(_currentLocation!.latitude, _currentLocation!.longitude)
+              : null;
     });
 
     final currentFavs = List<OutingSpot>.from(_favoriteSpots);
@@ -1633,6 +1760,7 @@ class _HomeScreenState extends State<HomeScreen> {
           _isCurrentLocationSelected ? _currentLocation?.longitude : null,
       mapCenterLabel:
           _isCurrentLocationSelected ? _currentLocation?.label : null,
+      searchRadiusKm: _searchRadiusKm,
     );
 
     if (!mounted) return;
@@ -1667,6 +1795,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _mapAreaCategories = nextCategories;
       _selectedCategory = null; // 基準スポットも周辺スポットも両方地図に表示するためフィルタ解除
       _isMapListExpanded = true; // 検索結果リストを自動展開
+      _lastSearchCenterLatLng = targetCenter;
       if (centerOnSpot != null) {
         _anchorSpot = centerOnSpot;
         _mapCenterLatLng = targetCenter;
@@ -1675,7 +1804,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (centerOnSpot != null && _mapController != null) {
       _mapController!.animateCamera(
-        CameraUpdate.newLatLngZoom(targetCenter, 12.2),
+        CameraUpdate.newLatLngZoom(
+          targetCenter,
+          _zoomForSearchRadiusKm(_searchRadiusKm),
+        ),
       );
     }
 
@@ -1695,6 +1827,7 @@ class _HomeScreenState extends State<HomeScreen> {
       searchCenterLat: targetCenter.latitude,
       searchCenterLng: targetCenter.longitude,
       mapCenterLabel: centerLabel,
+      searchRadiusKm: _searchRadiusKm,
     );
 
     if (!mounted) return;
@@ -1787,7 +1920,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final target = _resolveCurrentMapTarget();
     _mapCenterLatLng = target;
     if (_mapController != null && !keepAnchorSpot) {
-      _mapController!.animateCamera(CameraUpdate.newLatLngZoom(target, 11.5));
+      final zoom = _lastSearchCenterLatLng != null
+          ? _zoomForSearchRadiusKm(_searchRadiusKm)
+          : 11.5;
+      _mapController!.animateCamera(CameraUpdate.newLatLngZoom(target, zoom));
     }
   }
 
@@ -3001,11 +3137,38 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 const SizedBox(height: 6),
 
-                // 5. Google検索ショートカット ＆ 天候・駐車場・入場料フィルタ
+                // 5. 検索範囲 ＆ Google検索ショートカット ＆ 天候・駐車場・入場料フィルタ
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
+                      if (_isCurrentLocationSelected) ...[
+                        SafeActionChip(
+                          avatar: Icon(
+                            Icons.radar,
+                            size: 16,
+                            color: colorScheme.primary,
+                          ),
+                          label: Text(
+                            '📏 範囲: ${_searchRadiusKm}km',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: colorScheme.primary,
+                            ),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          backgroundColor:
+                              colorScheme.primaryContainer.withValues(alpha: 0.45),
+                          onPressed: _isSearchingAi
+                              ? null
+                              : () => _showSearchRadiusSelectorSheet(
+                                    context,
+                                    isFromMap: false,
+                                  ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
                       SafeActionChip(
                         avatar: Icon(
                           Icons.travel_explore,
@@ -4028,6 +4191,25 @@ class _HomeScreenState extends State<HomeScreen> {
     final initialCenter = activeSpot != null
         ? LatLng(activeSpot.latitude, activeSpot.longitude)
         : _mapCenterLatLng;
+    final LatLng? circleCenter = _lastSearchCenterLatLng ??
+        (_anchorSpot != null
+            ? LatLng(_anchorSpot!.latitude, _anchorSpot!.longitude)
+            : (_isCurrentLocationSelected
+                ? (_currentLocation != null
+                    ? LatLng(_currentLocation!.latitude, _currentLocation!.longitude)
+                    : _mapCenterLatLng)
+                : (_mapAreaCategories.isNotEmpty ? _mapCenterLatLng : null)));
+    final circles = <Circle>{
+      if (circleCenter != null)
+        Circle(
+          circleId: const CircleId('search_radius_circle'),
+          center: circleCenter,
+          radius: _searchRadiusKm * 1000.0,
+          fillColor: Colors.teal.withValues(alpha: 0.08),
+          strokeColor: Colors.teal.withValues(alpha: 0.45),
+          strokeWidth: 2,
+        ),
+    };
 
     return Stack(
       children: [
@@ -4035,10 +4217,13 @@ class _HomeScreenState extends State<HomeScreen> {
         GoogleMap(
           initialCameraPosition: CameraPosition(
             target: initialCenter,
-            zoom: 11.5,
+            zoom: circleCenter != null
+                ? _zoomForSearchRadiusKm(_searchRadiusKm)
+                : 11.5,
           ),
           mapType: _currentMapType,
           markers: markers,
+          circles: circles,
           myLocationEnabled: true,
           myLocationButtonEnabled: false,
           zoomControlsEnabled: false,
@@ -4219,6 +4404,29 @@ class _HomeScreenState extends State<HomeScreen> {
                               _isSearchingAi ? null : _clearMapAreaCategory,
                         ),
                       ),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: SafeActionChip(
+                        avatar: Icon(Icons.radar, size: 15, color: colorScheme.primary),
+                        label: Text(
+                          '📏 範囲: ${_searchRadiusKm}km',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: colorScheme.primary,
+                          ),
+                        ),
+                        backgroundColor: Colors.white.withValues(alpha: 0.96),
+                        side: BorderSide(color: colorScheme.primary.withValues(alpha: 0.4)),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _isSearchingAi
+                            ? null
+                            : () => _showSearchRadiusSelectorSheet(
+                                  context,
+                                  isFromMap: true,
+                                ),
+                      ),
+                    ),
                     ..._visibleCategories.map(
                       (cat) => _buildMapGenreChip(
                         cat,
