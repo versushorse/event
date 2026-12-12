@@ -1,6 +1,7 @@
 // 週末お出かけ・イベント提案Androidアプリのエントリーポイント
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'screens/home_screen.dart';
@@ -60,6 +61,7 @@ class WeekendOutingApp extends StatelessWidget {
     return MaterialApp(
       title: 'おでかけナビ',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: const _AppScrollBehavior(),
       theme: baseTheme.copyWith(
         textTheme: _applyJapaneseLocale(baseTheme.textTheme),
         cardTheme: const CardThemeData(
@@ -75,4 +77,17 @@ class WeekendOutingApp extends StatelessWidget {
       home: const HomeScreen(),
     );
   }
+}
+
+/// Web版でもマウスドラッグ・トラックパッドで横スクロール可能にするスクロール設定
+class _AppScrollBehavior extends MaterialScrollBehavior {
+  const _AppScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.stylus,
+      };
 }

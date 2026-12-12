@@ -1,4 +1,5 @@
 // ホーム画面（Android版：東北6県タブ・期間指定イベント検索・Google Maps周辺立ち寄り検索・天気予報連携・夫婦リアルタイム同期・GPS連携）
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -1990,6 +1991,37 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       }
     });
+  }
+
+  /// 地図下部カード選択時：カメラを該当スポットへ寄せてピンの吹き出し（InfoWindow）を開く
+  void _focusSpotOnMap(OutingSpot spot) {
+    setState(() => _selectedMapSpot = spot);
+    final controller = _mapController;
+    if (controller == null) return;
+    controller.animateCamera(
+      CameraUpdate.newLatLngZoom(
+        LatLng(spot.latitude, spot.longitude),
+        14.0,
+      ),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      try {
+        await _mapController?.showMarkerInfoWindow(MarkerId(spot.id));
+      } catch (_) {}
+    });
+  }
+
+  /// 地図下部の横スクロールリストをボタン押下で一定量スライドする
+  void _scrollMapSpotListBy(double delta) {
+    if (!_mapSpotListScrollController.hasClients) return;
+    final pos = _mapSpotListScrollController.position;
+    final target = (pos.pixels + delta).clamp(0.0, pos.maxScrollExtent);
+    _mapSpotListScrollController.animateTo(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
   }
 
   /// イベントやスポットを地図の中心に据えて、周辺の立ち寄り先（単一・複数ジャンル）を探すモードへ移行
@@ -4208,9 +4240,11 @@ class _HomeScreenState extends State<HomeScreen> {
       final isEvent = spot.category == SpotCategory.event ||
           spot.category == SpotCategory.gourmet;
 
-      // お気に入り登録済みはピンク、基準スポットやイベントはオレンジ、通常スポットは水色
+      // 選択中のピンは緑で強調、お気に入り済みはピンク、基準・イベントはオレンジ、通常は水色
       final double hue;
-      if (spot.isFavorite) {
+      if (isSelected) {
+        hue = BitmapDescriptor.hueGreen;
+      } else if (spot.isFavorite) {
         hue = BitmapDescriptor.hueRose;
       } else if (isAnchor || isEvent) {
         hue = BitmapDescriptor.hueOrange;
@@ -4228,7 +4262,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 '${spot.isFavorite ? "❤️ " : ""}${spot.category.icon} ${spot.title}',
             snippet: '${spot.driveTimeLabel} / 🅿️ ${spot.parkingInfo}',
           ),
-          zIndexInt: isSelected ? 3 : (isAnchor ? 2 : 1),
+          zIndexInt: isSelected ? 10 : (isAnchor ? 2 : 1),
           onTap: () {
             setState(() => _selectedMapSpot = spot);
             _scrollToSpotInList(spot);
@@ -4260,10 +4294,22 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
     };
 
-    return Stack(
-      children: [
-        // Google Maps 本体
-        GoogleMap(
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+            _scrollMapSpotListBy(-295.0),
+        const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+            _scrollMapSpotListBy(295.0),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Column(
+          children: [
+            Expanded(
+              child: Stack(
+                children: [
+                  // Google Maps 本体
+                  GoogleMap(
           initialCameraPosition: CameraPosition(
             target: initialCenter,
             zoom: circleCenter != null
@@ -4489,143 +4535,171 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
 
+                  // マップ右下：現在地へ移動ボタン（下部リスト分離のため地図内右下に固定）
+                  Positioned(
+                    right: 16,
+                    bottom: 16,
+                    child: FloatingActionButton.small(
+                      heroTag: 'map_current_location_fab',
+                      backgroundColor: Colors.white,
+                      foregroundColor: colorScheme.primary,
+                      elevation: 4,
+                      onPressed: () => _fetchCurrentLocation(moveMap: true),
+                      tooltip: '現在地に移動',
+                      child: _isLocating
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2.2),
+                            )
+                          : const Icon(Icons.my_location),
+                    ),
+                  ),
+                ],
+              ),
+            ),
 
-
-        // マップ下部：検索結果スポットの横スクロールカード一覧（リスト表示）
-        if (spots.isNotEmpty)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 12,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 件数バー ＆ リスト開閉ボタン
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.96),
-                          borderRadius: BorderRadius.circular(14),
-                          boxShadow: const [
-                            BoxShadow(
-                                color: Colors.black12,
-                                blurRadius: 4,
-                                offset: Offset(0, 1)),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.list_alt,
-                                size: 14, color: Colors.teal),
-                            const SizedBox(width: 4),
-                            Text(
-                              'スポット一覧（${spots.length}件）',
-                              style: const TextStyle(
-                                  fontSize: 11.5, fontWeight: FontWeight.bold),
+            // マップ下部（地図から物理分離）：検索結果スポットの横スクロールカード一覧
+            if (spots.isNotEmpty)
+              Container(
+                decoration: BoxDecoration(
+                  color: colorScheme.surface,
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.black12,
+                      blurRadius: 6,
+                      offset: Offset(0, -2),
+                    ),
+                  ],
+                ),
+                padding: const EdgeInsets.only(top: 8, bottom: 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 件数バー ＆ 左右送りボタン ＆ リスト開閉ボタン
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: colorScheme.primaryContainer
+                                  .withValues(alpha: 0.45),
+                              borderRadius: BorderRadius.circular(14),
                             ),
-                            if (_isMapListExpanded) ...[
-                              const SizedBox(width: 6),
-                              const Text('👈 スワイプで切替 👉',
-                                  style: TextStyle(
-                                      fontSize: 10, color: Colors.grey)),
-                            ],
-                          ],
-                        ),
-                      ),
-                      InkWell(
-                        onTap: () {
-                          setState(
-                              () => _isMapListExpanded = !_isMapListExpanded);
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.96),
-                            borderRadius: BorderRadius.circular(14),
-                            boxShadow: const [
-                              BoxShadow(
-                                  color: Colors.black12,
-                                  blurRadius: 4,
-                                  offset: Offset(0, 1)),
-                            ],
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                _isMapListExpanded
-                                    ? Icons.keyboard_arrow_down
-                                    : Icons.keyboard_arrow_up,
-                                size: 16,
-                                color: colorScheme.primary,
-                              ),
-                              Text(
-                                _isMapListExpanded ? 'リストを隠す' : 'リストを表示',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: colorScheme.primary,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.list_alt,
+                                    size: 14, color: Colors.teal),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'スポット一覧（${spots.length}件）',
+                                  style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.bold),
                                 ),
+                              ],
+                            ),
+                          ),
+                          const Spacer(),
+                          if (_isMapListExpanded && spots.length > 1) ...[
+                            IconButton(
+                              tooltip: '左へスクロール',
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                  minWidth: 30, minHeight: 30),
+                              icon: const Icon(Icons.chevron_left, size: 22),
+                              onPressed: () => _scrollMapSpotListBy(-295.0),
+                            ),
+                            IconButton(
+                              tooltip: '右へスクロール',
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                  minWidth: 30, minHeight: 30),
+                              icon: const Icon(Icons.chevron_right, size: 22),
+                              onPressed: () => _scrollMapSpotListBy(295.0),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () {
+                              setState(
+                                  () => _isMapListExpanded = !_isMapListExpanded);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: colorScheme.surfaceContainerHighest
+                                    .withValues(alpha: 0.7),
+                                borderRadius: BorderRadius.circular(14),
                               ),
-                            ],
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    _isMapListExpanded
+                                        ? Icons.keyboard_arrow_down
+                                        : Icons.keyboard_arrow_up,
+                                    size: 16,
+                                    color: colorScheme.primary,
+                                  ),
+                                  Text(
+                                    _isMapListExpanded ? 'リストを隠す' : 'リストを表示',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: colorScheme.primary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_isMapListExpanded) ...[
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        height: kIsWeb ? 176 : 168,
+                        child: Scrollbar(
+                          controller: _mapSpotListScrollController,
+                          thumbVisibility: kIsWeb,
+                          interactive: true,
+                          child: ListView.builder(
+                            controller: _mapSpotListScrollController,
+                            scrollDirection: Axis.horizontal,
+                            padding: EdgeInsets.fromLTRB(
+                              10,
+                              0,
+                              10,
+                              kIsWeb ? 10 : 0,
+                            ),
+                            itemCount: spots.length,
+                            itemBuilder: (context, index) {
+                              final spot = spots[index];
+                              final isSelected = activeSpot?.id == spot.id;
+                              return _buildMapSpotCarouselCard(
+                                  context, spot, isSelected);
+                            },
                           ),
                         ),
                       ),
                     ],
-                  ),
+                  ],
                 ),
-                if (_isMapListExpanded) ...[
-                  const SizedBox(height: 6),
-                  SizedBox(
-                    height: 168,
-                    child: ListView.builder(
-                      controller: _mapSpotListScrollController,
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      itemCount: spots.length,
-                      itemBuilder: (context, index) {
-                        final spot = spots[index];
-                        final isSelected = activeSpot?.id == spot.id;
-                        return _buildMapSpotCarouselCard(
-                            context, spot, isSelected);
-                      },
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-
-        // マップ右側：現在地へ移動ボタン
-        Positioned(
-          right: 16,
-          bottom: _isMapListExpanded && spots.isNotEmpty ? 200 : 20,
-          child: FloatingActionButton.small(
-            heroTag: 'map_current_location_fab',
-            backgroundColor: Colors.white,
-            foregroundColor: colorScheme.primary,
-            elevation: 4,
-            onPressed: () => _fetchCurrentLocation(moveMap: true),
-            tooltip: '現在地に移動',
-            child: _isLocating
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2.2),
-                  )
-                : const Icon(Icons.my_location),
-          ),
+              ),
+          ],
         ),
-      ],
+      ),
     );
   }
 
@@ -4650,15 +4724,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: () {
-            setState(() => _selectedMapSpot = spot);
-            _mapController?.animateCamera(
-              CameraUpdate.newLatLngZoom(
-                LatLng(spot.latitude, spot.longitude),
-                13.0,
-              ),
-            );
-          },
+          onTap: () => _focusSpotOnMap(spot),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
