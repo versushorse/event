@@ -11,8 +11,12 @@ class AffiliateConfig {
   /// 楽天トラベル / 楽天市場（楽天アフィリエイトID例: '12345678.abcdefgh'）
   static const String rakutenAffiliateId = '59c88939.7092cc7f';
 
-  /// アソビュー！（体験・割引チケットのASP計測URLプレフィックス）
+  /// アソビュー！（体験・割引チケットのASP計測URLプレフィックス：MyLink等のリダイレクト対応リンク用）
   static const String asoviewAffiliatePrefix = '';
+
+  /// アソビュー！（バリューコマース自由テキスト等の直接遷移アフィリエイトURL）
+  static const String asoviewAffiliateDirectUrl =
+      'https://ck.jp.ap.valuecommerce.com/servlet/referral?sid=3792540&pid=892774195';
 
   /// Amazonアソシエイト トラッキングID（例: 'weekendouting-22'）
   static const String amazonAssociateTag = 'weekendouting-22';
@@ -160,6 +164,9 @@ class AffiliateLinkBuilder {
         'https://www.asoview.com/search/?keyword=${Uri.encodeComponent(clean)}';
     if (AffiliateConfig.asoviewAffiliatePrefix.isNotEmpty) {
       return '${AffiliateConfig.asoviewAffiliatePrefix}${Uri.encodeComponent(target)}';
+    }
+    if (AffiliateConfig.asoviewAffiliateDirectUrl.isNotEmpty) {
+      return AffiliateConfig.asoviewAffiliateDirectUrl;
     }
     return target;
   }

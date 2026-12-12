@@ -351,7 +351,7 @@ void main() {
     );
     expect(
       AffiliateLinkBuilder.buildAsoviewUrl('仙台 水族館'),
-      contains('asoview.com'),
+      contains('ck.jp.ap.valuecommerce.com/servlet/referral?sid=3792540&pid=892774195'),
     );
     expect(
       AffiliateLinkBuilder.buildRakutenTravelUrl('秋保温泉'),
