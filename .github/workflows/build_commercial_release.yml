@@ -21,6 +21,25 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Android NDK 28.2.13676358 を事前セットアップ
+        run: |
+          df -h
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+          if [ ! -d "$SDK_DIR/ndk/28.2.13676358" ]; then
+            # ランナーの空き容量確保（不要な旧NDKや未使用ツールを削除）
+            sudo rm -rf /usr/share/dotnet /opt/ghc || true
+            if [ -d "$SDK_DIR/ndk" ]; then
+              find "$SDK_DIR/ndk" -mindepth 1 -maxdepth 1 ! -name "28.2.13676358" -exec rm -rf {} + || true
+            fi
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" --install "ndk;28.2.13676358"
+          fi
+          df -h
+
       - name: Flutter SDK（3.41.6）をセットアップ
         uses: subosito/flutter-action@v2
         with:
