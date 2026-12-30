@@ -532,6 +532,28 @@ class GeminiOutingService {
     );
   }
 
+  /// 料理名・飲食店ジャンルなど、そのままGoogle Placesへ渡すべき具体的な食キーワード
+  /// （「ランチ」「食事」「ご飯」「グルメ」など広義の語は含めず、場所周辺の食事全般検索を壊さない）
+  static const List<String> _specificFoodKeywords = [
+    '焼肉', '焼き肉', 'ホルモン', 'しゃぶしゃぶ', 'すき焼き', 'ステーキ', 'ハンバーグ',
+    'とんかつ', 'トンカツ', '唐揚げ', 'からあげ', '焼き鳥', 'やきとり', '牛タン', 'ジンギスカン',
+    'ラーメン', 'らーめん', 'つけ麺', 'まぜそば', '油そば', 'そば', '蕎麦', 'うどん', 'パスタ',
+    'ピザ', 'イタリアン', 'フレンチ', '中華', '餃子', 'ぎょうざ', 'カレー', 'オムライス',
+    '洋食', '和食', '天ぷら', 'うなぎ', '鰻', '寿司', 'すし', '回転寿司', '海鮮', '海鮮丼', '刺身',
+    'カフェ', '喫茶店', 'コーヒー', 'パン', 'ベーカリー', 'パンケーキ', 'スイーツ', 'ケーキ',
+    'ジェラート', 'アイス', 'ソフトクリーム', 'クレープ', 'ドーナツ', '和菓子', '団子', 'だんご',
+    'ハンバーガー', 'ファミレス', 'バイキング', 'ビュッフェ', '食べ放題', '居酒屋',
+    'お好み焼き', 'もんじゃ', 'たこ焼き', '韓国料理', 'タイ料理', '定食', '食堂', '弁当',
+    '牛丼', '親子丼', 'かつ丼', 'カツ丼', 'サンドイッチ', 'おいも',
+  ];
+
+  /// 具体的な料理名・飲食店ジャンルを含むキーワードか判定する
+  static bool _isSpecificFoodKeyword(String keyword) {
+    if (keyword.isEmpty) return false;
+    final lower = keyword.toLowerCase();
+    return _specificFoodKeywords.any((w) => lower.contains(w.toLowerCase()));
+  }
+
   /// クエリ文字列と選択カテゴリから検索ジャンルを判定
   static SpotCategory? _resolveSearchGenre(String cleanQuery, SpotCategory? explicitCategory) {
     if (explicitCategory != null) return explicitCategory;
@@ -607,7 +629,8 @@ class GeminiOutingService {
         cleanQuery.contains('カフェ') ||
         cleanQuery.contains('海鮮') ||
         cleanQuery.contains('肉') ||
-        cleanQuery.contains('名物料理')) {
+        cleanQuery.contains('名物料理') ||
+        _isSpecificFoodKeyword(cleanQuery)) {
       return SpotCategory.dining;
     }
     if (cleanQuery.contains('グルメ') ||
@@ -1182,6 +1205,7 @@ class GeminiOutingService {
     Set<SpotCategory> effectiveCategories,
     String areaName,
     String specificKeyword,
+    bool isSpecificFoodQuery,
     double biasLat,
     double biasLng,
     int effectiveRadiusKm,
@@ -1252,6 +1276,7 @@ class GeminiOutingService {
         : (resolvedExternalArea?.prefName ?? effectiveRegion.label);
 
     final specificKeyword = _stripAreaAndGenreWords(cleanQuery);
+    final isSpecificFoodQuery = _isSpecificFoodKeyword(specificKeyword);
     final String scopedKeyword = (resolvedExternalArea != null &&
             specificKeyword.isNotEmpty &&
             !specificKeyword.contains(areaName))
@@ -1281,6 +1306,26 @@ class GeminiOutingService {
       int maxResultCount,
     })>[];
     void addCategoryQueries(SpotCategory? cat) {
+      if (isSpecificFoodQuery &&
+          (cat == null ||
+              cat == SpotCategory.dining ||
+              cat == SpotCategory.gourmet)) {
+        // 料理名・飲食店ジャンル指定時（「焼肉」「ラーメン」「寿司」など）は
+        // 汎用ワード（そば・定食・カフェ・道の駅等）を連結せず、指定語を直接検索する
+        final directQuery = isMapSearch
+            ? specificKeyword
+            : (scopedKeyword.contains(areaName)
+                ? scopedKeyword
+                : '$areaName $scopedKeyword');
+        queryTasks.add((
+          category: SpotCategory.dining,
+          textQuery: directQuery,
+          nearbyTypes: null,
+          rankByDistance: isMapSearch,
+          maxResultCount: 20,
+        ));
+        return;
+      }
       if (useDistanceFirst) {
         if (cat == null) {
           for (final c in const [
@@ -1351,11 +1396,13 @@ class GeminiOutingService {
       effectiveCategories: effectiveCategories,
       areaName: areaName,
       specificKeyword: specificKeyword,
+      isSpecificFoodQuery: isSpecificFoodQuery,
       biasLat: biasLat,
       biasLng: biasLng,
       effectiveRadiusKm: effectiveRadiusKm,
       biasRadiusMeters: biasRadiusMeters,
-      applyLocationBias: isMapSearch || specificKeyword.isEmpty,
+      applyLocationBias:
+          isMapSearch || specificKeyword.isEmpty || isSpecificFoodQuery,
       queryTasks: queryTasks,
     );
   }
@@ -1846,9 +1893,11 @@ class GeminiOutingService {
       aggregatedSpots.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
     }
 
-    final genreLabel = effectiveCategories.isNotEmpty
-        ? effectiveCategories.map((c) => c.label).join('・')
-        : (query.isEmpty ? 'おすすめスポット' : '「$query」');
+    final genreLabel = plan.isSpecificFoodQuery
+        ? '「$query」'
+        : (effectiveCategories.isNotEmpty
+            ? effectiveCategories.map((c) => c.label).join('・')
+            : (query.isEmpty ? 'おすすめスポット' : '「$query」'));
     return AiSearchResult(
       aiSummaryComment: usedFarKeywordFallback
           ? '📍 【「$query」周辺】の【$genreLabel】を ${aggregatedSpots.length}件 取得しました！'
