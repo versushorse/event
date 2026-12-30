@@ -22,6 +22,16 @@ import 'trip_planner_screen.dart';
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
+  /// モーダル（詳細シートやダイアログ等）表示中は背景のGoogleマップへの
+  /// ホイール拡大縮小・スクロール貫通を無効化する
+  static WebGestureHandling resolveMapWebGestureHandling({
+    required bool isCurrentRoute,
+  }) {
+    return isCurrentRoute
+        ? WebGestureHandling.auto
+        : WebGestureHandling.none;
+  }
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -4269,6 +4279,9 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
     };
 
+    // モーダル（詳細シート・ダイアログ等）が開いている間は背景地図のジェスチャーを無効化する
+    final isMapInteractive = ModalRoute.of(context)?.isCurrent ?? true;
+
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
@@ -4297,6 +4310,11 @@ class _HomeScreenState extends State<HomeScreen> {
           myLocationEnabled: true,
           myLocationButtonEnabled: false,
           zoomControlsEnabled: false,
+          scrollGesturesEnabled: isMapInteractive,
+          zoomGesturesEnabled: isMapInteractive,
+          webGestureHandling: HomeScreen.resolveMapWebGestureHandling(
+            isCurrentRoute: isMapInteractive,
+          ),
           onCameraMove: (pos) {
             _mapCenterLatLng = pos.target;
           },
