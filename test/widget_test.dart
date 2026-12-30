@@ -917,4 +917,41 @@ void main() {
     expect(genbikeiDangoPlan.queryRegion, TohokuRegion.iwate);
     expect(genbikeiDangoPlan.queries, equals(['岩手県 厳美渓 だんご']));
   });
+
+  test('遠方キーワード検索（厳美渓）時に自宅寄りの無関係スポットより一致スポットが先頭に来るテスト', () {
+    final base = GeminiOutingService.getInitialSpots().first;
+    final kidsLand = base.copyWith(
+      id: 'kids_land',
+      title: 'キッズランド モーリー',
+      subtitle: '室内遊び場',
+      address: '岩手県一関市',
+      distanceKm: 55.0,
+      latitude: 38.88,
+      longitude: 141.13,
+    );
+    final tenkoBridge = base.copyWith(
+      id: 'tenko_bridge',
+      title: '天工橋',
+      subtitle: '渓谷の橋',
+      address: '岩手県一関市厳美町',
+      distanceKm: 64.2,
+      latitude: 38.9445,
+      longitude: 141.0510,
+    );
+    final genbikei = base.copyWith(
+      id: 'genbikei',
+      title: '厳美渓',
+      subtitle: '景勝地',
+      address: '岩手県一関市厳美町',
+      distanceKm: 64.0,
+      latitude: 38.9438,
+      longitude: 141.0507,
+    );
+
+    final sorted = GeminiOutingService.sortSpotsForKeywordSearch(
+      [kidsLand, tenkoBridge, genbikei],
+      specificKeyword: '厳美渓',
+    );
+    expect(sorted.map((s) => s.title).toList(), equals(['厳美渓', '天工橋', 'キッズランド モーリー']));
+  });
 }
