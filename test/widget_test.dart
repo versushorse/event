@@ -700,4 +700,88 @@ void main() {
     expect(allPlan.nearbyTypeGroups.length, 3);
     expect(allPlan.maxResultCounts, equals([20, 20, 20]));
   });
+
+  test('具体的な料理名（焼肉・ラーメン・寿司等）検索時は飲食店全般ワードを混ぜず直接検索するテスト', () {
+    const sendaiLat = 38.2682;
+    const sendaiLng = 140.8694;
+
+    // 1. 現在地／地図検索 ＋「焼肉」（dining指定 / null指定）
+    for (final cat in [SpotCategory.dining, null]) {
+      final yakinikuMapPlan =
+          GeminiOutingService.resolvePlacesSearchPlanForTesting(
+        query: '焼肉',
+        targetCategory: cat,
+        searchCenterLat: sendaiLat,
+        searchCenterLng: sendaiLng,
+      );
+      expect(yakinikuMapPlan.queries, equals(['焼肉']));
+      expect(yakinikuMapPlan.hasNearbySearch, isFalse);
+      expect(
+        yakinikuMapPlan.queries.every(
+          (q) =>
+              !q.contains('そば') &&
+              !q.contains('カフェ') &&
+              !q.contains('道の駅') &&
+              !q.contains('周辺'),
+        ),
+        isTrue,
+      );
+    }
+
+    // 2. 地域タブ選択中 ＋「焼肉」
+    final yakinikuRegionPlan =
+        GeminiOutingService.resolvePlacesSearchPlanForTesting(
+      query: '焼肉',
+      selectedRegion: TohokuRegion.miyagi,
+      targetCategory: SpotCategory.dining,
+    );
+    expect(yakinikuRegionPlan.isMapSearch, isFalse);
+    expect(yakinikuRegionPlan.queries, equals(['宮城県 焼肉']));
+
+    // 3. 他県 ＋ 料理名（「神奈川 ラーメン」）
+    final kanagawaRamenPlan =
+        GeminiOutingService.resolvePlacesSearchPlanForTesting(
+      query: '神奈川 ラーメン',
+      targetCategory: SpotCategory.dining,
+      searchCenterLat: sendaiLat,
+      searchCenterLng: sendaiLng,
+    );
+    expect(kanagawaRamenPlan.queries, equals(['神奈川県 ラーメン']));
+
+    // 4. 都市名 ＋ 料理名（「仙台 焼肉」）
+    final sendaiYakinikuPlan =
+        GeminiOutingService.resolvePlacesSearchPlanForTesting(
+      query: '仙台 焼肉',
+      targetCategory: SpotCategory.dining,
+      searchCenterLat: sendaiLat,
+      searchCenterLng: sendaiLng,
+    );
+    expect(sendaiYakinikuPlan.queryRegion, TohokuRegion.miyagi);
+    expect(sendaiYakinikuPlan.queries, equals(['宮城県 仙台 焼肉']));
+
+    // 5. 広義ワード・施設名 ＋ 食事処は従来どおり周辺ランチ全般を展開
+    final genbikeiDiningPlan =
+        GeminiOutingService.resolvePlacesSearchPlanForTesting(
+      query: '厳美渓',
+      targetCategory: SpotCategory.dining,
+      selectedRegion: TohokuRegion.iwate,
+    );
+    expect(genbikeiDiningPlan.queries.length, greaterThanOrEqualTo(2));
+    expect(
+      genbikeiDiningPlan.queries.any((q) => q.contains('周辺 ランチ')),
+      isTrue,
+    );
+
+    final genbikeiLunchPlan =
+        GeminiOutingService.resolvePlacesSearchPlanForTesting(
+      query: '厳美渓 ランチ',
+      targetCategory: SpotCategory.dining,
+      selectedRegion: TohokuRegion.iwate,
+    );
+    expect(genbikeiLunchPlan.queries.length, greaterThanOrEqualTo(2));
+    expect(
+      genbikeiLunchPlan.queries.any((q) => q.contains('そば') && q.contains('定食')),
+      isTrue,
+    );
+  });
 }
