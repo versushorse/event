@@ -961,6 +961,70 @@ class GeminiOutingService {
     return distKm > searchRadiusKm;
   }
 
+  /// キーワード検索時（遠方ランドマーク等）に、入力語に一致するスポットを最優先にし、
+  /// その基準スポットに近い順で並べる（自宅から近い別スポットが先頭に来るのを防ぐ）
+  static List<OutingSpot> sortSpotsForKeywordSearch(
+    List<OutingSpot> spots, {
+    required String specificKeyword,
+  }) {
+    if (spots.length <= 1 || specificKeyword.trim().isEmpty) {
+      return List<OutingSpot>.from(spots);
+    }
+    final normalizedFull = specificKeyword.trim().toLowerCase();
+    final tokens = normalizedFull
+        .split(RegExp(r'[\s　]+'))
+        .where((t) => t.isNotEmpty)
+        .toList();
+
+    int matchRank(OutingSpot s) {
+      final title = s.title.trim().toLowerCase();
+      if (title == normalizedFull) return 0; // 完全一致（例: 「厳美渓」）
+      if (title.contains(normalizedFull)) return 1; // 全文部分一致
+      if (tokens.length > 1 && tokens.every((t) => title.contains(t))) {
+        return 1; // 全トークン一致
+      }
+      if (tokens.any((t) => title.contains(t))) return 2; // いずれかのトークン一致
+      final sub = '${s.subtitle} ${s.address}'.toLowerCase();
+      if (tokens.any((t) => sub.contains(t))) return 3; // 住所・説明文一致
+      return 4;
+    }
+
+    final ranked = List<OutingSpot>.from(spots);
+    ranked.sort((a, b) {
+      final ra = matchRank(a);
+      final rb = matchRank(b);
+      if (ra != rb) return ra.compareTo(rb);
+      return a.distanceKm.compareTo(b.distanceKm);
+    });
+
+    final bestAnchor = matchRank(ranked.first) <= 2 ? ranked.first : null;
+    if (bestAnchor == null) {
+      return ranked;
+    }
+
+    ranked.sort((a, b) {
+      final ra = matchRank(a);
+      final rb = matchRank(b);
+      if (ra != rb && (ra <= 2 || rb <= 2)) {
+        return ra.compareTo(rb);
+      }
+      final da = LocationService.calculateDistanceKm(
+        startLat: bestAnchor.latitude,
+        startLng: bestAnchor.longitude,
+        endLat: a.latitude,
+        endLng: a.longitude,
+      );
+      final db = LocationService.calculateDistanceKm(
+        startLat: bestAnchor.latitude,
+        startLng: bestAnchor.longitude,
+        endLat: b.latitude,
+        endLng: b.longitude,
+      );
+      return da.compareTo(db);
+    });
+    return ranked;
+  }
+
   /// フリーワード内に全国47都道府県名や主要観光地が含まれているか判定
   static TohokuRegion? _detectQueryRegion(String query) {
     if (query.isEmpty) return null;
@@ -2973,7 +3037,7 @@ class GeminiOutingService {
     // 同一施設の重複ゲートのみ集約（別施設を誤って消さない）
     final aggregatedSpots = _deduplicateAndAggregateSpots(filteredSpots);
 
-    // 地図中心検索なら地図中心から近い順、通常時・遠方ランドマーク時は距離が近い順にソート
+    // 地図中心検索なら地図中心から近い順、キーワード検索時は一致スポット優先＆その周辺近い順
     if (isMapSearch && !usedFarKeywordFallback) {
       final centerLat = plan.effectiveSearchCenterLat!;
       final centerLng = plan.effectiveSearchCenterLng!;
@@ -2992,6 +3056,14 @@ class GeminiOutingService {
         );
         return da.compareTo(db);
       });
+    } else if (specificKeyword.isNotEmpty) {
+      final sorted = sortSpotsForKeywordSearch(
+        aggregatedSpots,
+        specificKeyword: specificKeyword,
+      );
+      aggregatedSpots
+        ..clear()
+        ..addAll(sorted);
     } else {
       aggregatedSpots.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
     }
