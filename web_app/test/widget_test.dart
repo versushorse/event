@@ -1,10 +1,12 @@
 // アプリ全体の基本動作・東北地域タブ・直近週末計算を確認するテスト
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:weekend_outing_web/data/cached_events_data.dart';
 import 'package:weekend_outing_web/main.dart';
 import 'package:weekend_outing_web/models/outing_spot.dart';
+import 'package:weekend_outing_web/screens/home_screen.dart';
 import 'package:weekend_outing_web/services/gemini_service.dart';
 import 'package:weekend_outing_web/services/location_service.dart';
 import 'package:weekend_outing_web/services/sync_service.dart';
@@ -893,5 +895,50 @@ void main() {
       specificKeyword: '厳美渓',
     );
     expect(sorted.map((s) => s.title).toList(), equals(['厳美渓', '天工橋', 'キッズランド モーリー']));
+  });
+
+  testWidgets('モーダル表示中はGoogleマップのジェスチャーが無効化され、閉じると復帰する',
+      (WidgetTester tester) async {
+    expect(
+      HomeScreen.resolveMapWebGestureHandling(isCurrentRoute: true),
+      equals(WebGestureHandling.auto),
+    );
+    expect(
+      HomeScreen.resolveMapWebGestureHandling(isCurrentRoute: false),
+      equals(WebGestureHandling.none),
+    );
+
+    final handlingHistory = <WebGestureHandling>[];
+    BuildContext? pageContext;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            pageContext = context;
+            final isCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+            handlingHistory.add(
+              HomeScreen.resolveMapWebGestureHandling(
+                isCurrentRoute: isCurrent,
+              ),
+            );
+            return const Scaffold(body: SizedBox.shrink());
+          },
+        ),
+      ),
+    );
+
+    expect(handlingHistory.last, equals(WebGestureHandling.auto));
+
+    showModalBottomSheet<void>(
+      context: pageContext!,
+      builder: (_) => const SizedBox(height: 120),
+    );
+    await tester.pumpAndSettle();
+    expect(handlingHistory.last, equals(WebGestureHandling.none));
+
+    Navigator.of(pageContext!).pop();
+    await tester.pumpAndSettle();
+    expect(handlingHistory.last, equals(WebGestureHandling.auto));
   });
 }
