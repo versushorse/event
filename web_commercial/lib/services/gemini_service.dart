@@ -720,6 +720,32 @@ class GeminiOutingService {
   static TohokuRegion? detectQueryRegionForTesting(String query) =>
       _detectQueryRegion(query);
 
+  /// ドライブ地図の検索バーから別エリア・遠方スポットを検索した際に、
+  /// 地図カメラを検索結果側へ自動移動すべきか判定する
+  static bool shouldMoveMapCameraForQuery({
+    required String query,
+    required bool hasAnchorCenterSpot,
+    required double currentCenterLat,
+    required double currentCenterLng,
+    required double? firstSpotLat,
+    required double? firstSpotLng,
+    required int searchRadiusKm,
+  }) {
+    if (hasAnchorCenterSpot) return false;
+    final clean = query.trim();
+    if (clean.isEmpty || firstSpotLat == null || firstSpotLng == null) {
+      return false;
+    }
+    if (_detectQueryRegion(clean) != null) return true;
+    final distKm = LocationService.calculateDistanceKm(
+      startLat: currentCenterLat,
+      startLng: currentCenterLng,
+      endLat: firstSpotLat,
+      endLng: firstSpotLng,
+    );
+    return distKm > searchRadiusKm;
+  }
+
   /// フリーワード内に全国47都道府県名や主要観光地が含まれているか判定
   static TohokuRegion? _detectQueryRegion(String query) {
     if (query.isEmpty) return null;

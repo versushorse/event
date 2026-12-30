@@ -861,4 +861,77 @@ void main() {
       isTrue,
     );
   });
+
+  test('ドライブ地図検索バーから遠方スポット（厳美渓 だんご等）を検索した際にカメラ移動判定がtrueになるテスト', () {
+    const sendaiLat = 38.2682;
+    const sendaiLng = 140.8694;
+    const genbikeiLat = 38.9438;
+    const genbikeiLng = 141.0507;
+
+    // 1. 仙台中心 ＋「厳美渓 だんご」 -> 遠方・別地域なのでtrue
+    expect(
+      GeminiOutingService.shouldMoveMapCameraForQuery(
+        query: '厳美渓 だんご',
+        hasAnchorCenterSpot: false,
+        currentCenterLat: sendaiLat,
+        currentCenterLng: sendaiLng,
+        firstSpotLat: genbikeiLat,
+        firstSpotLng: genbikeiLng,
+        searchRadiusKm: 10,
+      ),
+      isTrue,
+    );
+
+    // 2. 仙台中心 ＋「焼肉」（結果が仙台市内の半径5km以内） -> false（近場検索はそのまま維持）
+    expect(
+      GeminiOutingService.shouldMoveMapCameraForQuery(
+        query: '焼肉',
+        hasAnchorCenterSpot: false,
+        currentCenterLat: sendaiLat,
+        currentCenterLng: sendaiLng,
+        firstSpotLat: 38.27,
+        firstSpotLng: 140.87,
+        searchRadiusKm: 5,
+      ),
+      isFalse,
+    );
+
+    // 3. クエリ空（チップ押下のみ） -> false
+    expect(
+      GeminiOutingService.shouldMoveMapCameraForQuery(
+        query: '',
+        hasAnchorCenterSpot: false,
+        currentCenterLat: sendaiLat,
+        currentCenterLng: sendaiLng,
+        firstSpotLat: genbikeiLat,
+        firstSpotLng: genbikeiLng,
+        searchRadiusKm: 5,
+      ),
+      isFalse,
+    );
+
+    // 4. スポット詳細から「周辺を探す」（基準スポット指定） -> false
+    expect(
+      GeminiOutingService.shouldMoveMapCameraForQuery(
+        query: '厳美渓 だんご',
+        hasAnchorCenterSpot: true,
+        currentCenterLat: sendaiLat,
+        currentCenterLng: sendaiLng,
+        firstSpotLat: genbikeiLat,
+        firstSpotLng: genbikeiLng,
+        searchRadiusKm: 5,
+      ),
+      isFalse,
+    );
+
+    // 5. 「厳美渓 だんご」の検索プランは岩手県へ解除され直接クエリになる
+    final genbikeiDangoPlan =
+        GeminiOutingService.resolvePlacesSearchPlanForTesting(
+      query: '厳美渓 だんご',
+      searchCenterLat: sendaiLat,
+      searchCenterLng: sendaiLng,
+    );
+    expect(genbikeiDangoPlan.queryRegion, TohokuRegion.iwate);
+    expect(genbikeiDangoPlan.queries, equals(['岩手県 厳美渓 だんご']));
+  });
 }

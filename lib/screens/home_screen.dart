@@ -1832,7 +1832,31 @@ class _HomeScreenState extends State<HomeScreen> {
     );
 
     if (!mounted) return;
-    _applySearchResultToState(result, currentFavs, keepAnchorSpot: true);
+    // ドライブ地図の検索バーから別エリア・遠方スポット（例：「厳美渓 だんご」「神奈川 ラーメン」）を検索した場合、
+    // 元の地図中心（例：仙台）に留まらず検索結果のスポットへカメラを自動移動する
+    final bool isRemoteKeywordSearch =
+        GeminiOutingService.shouldMoveMapCameraForQuery(
+      query: queryText,
+      hasAnchorCenterSpot: centerOnSpot != null,
+      currentCenterLat: targetCenter.latitude,
+      currentCenterLng: targetCenter.longitude,
+      firstSpotLat:
+          result.spots.isNotEmpty ? result.spots.first.latitude : null,
+      firstSpotLng:
+          result.spots.isNotEmpty ? result.spots.first.longitude : null,
+      searchRadiusKm: _searchRadiusKm,
+    );
+    if (isRemoteKeywordSearch) {
+      setState(() {
+        _anchorSpot = null;
+        _lastSearchCenterLatLng = null;
+      });
+    }
+    _applySearchResultToState(
+      result,
+      currentFavs,
+      keepAnchorSpot: !isRemoteKeywordSearch,
+    );
 
     if (mounted) {
       final label = nextCategories.isNotEmpty
