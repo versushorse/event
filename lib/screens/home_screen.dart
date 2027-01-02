@@ -6,6 +6,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/outing_spot.dart';
+import '../services/app_locale_service.dart';
 import '../services/gemini_service.dart';
 import '../services/location_service.dart';
 import '../services/monetization_service.dart';
@@ -83,6 +84,33 @@ class _HomeScreenState extends State<HomeScreen> {
   /// SharedPreferencesからの地域設定読み込み完了フラグ（非同期競合防止）
   bool _hasLoadedRegionPrefs = false;
 
+  /// 現在の表示モード（日本語おでかけナビ / 訪日客向け英語 Odekake Japan）
+  bool _isEnglishMode =
+      AppLocaleService.detectInitialModeSync() == AppDisplayMode.inboundEnglish;
+
+  /// 英語モード専用クイック検索チップ
+  static const List<String> _inboundQuickKeywords = [
+    'Ramen',
+    'Sushi',
+    'Wagyu',
+    'Izakaya',
+    'English Menu',
+    'Vegetarian',
+    'Halal',
+    'Tax-Free',
+  ];
+
+  /// 表示モードに応じた現在表示中のジャンル一覧
+  List<SpotCategory> get _activeVisibleCategories => _isEnglishMode
+      ? SpotCategory.inboundCategories
+      : _visibleCategories;
+
+  /// 表示モードに応じた地域タブ一覧（英語モードで未設定時は人気6エリアを表示）
+  List<TohokuRegion> get _activeVisibleRegions =>
+      (_isEnglishMode && _visibleRegions.isEmpty)
+          ? TohokuRegion.defaultInboundRegions
+          : _visibleRegions;
+
   /// ホーム画面の地域タブに実際に表示する都道府県一覧（自動＋手動の重複なし結合）
   List<TohokuRegion> get _visibleRegions => RegionTabManager.mergeVisibleRegions(
         autoRegions: _autoRegions,
@@ -98,8 +126,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// 現在選択中エリアの表示名（「現在地」選択時はGPSエリア名、地域選択時は都道府県名）
   String get _activeAreaLabel => _isCurrentLocationSelected
-      ? (_currentLocation?.label ?? _selectedRegion.label)
-      : _selectedRegion.label;
+      ? (_currentLocation?.label ??
+          _selectedRegion.localizedLabel(isEnglish: _isEnglishMode))
+      : _selectedRegion.localizedLabel(isEnglish: _isEnglishMode);
 
   /// 選択中地域の週末天気予報
   AreaWeatherSummary? _currentRegionWeather;
@@ -178,6 +207,31 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// このスマホの使用者（シングル通常利用時はme、共有ルームではメンバーA/B）
   PartnerPick _myRole = PartnerPick.me;
+
+  /// 表示モードに応じた同期ステータス文字列
+  String get _displaySyncStatusLabel {
+    if (!_isEnglishMode) return _syncStatusLabel;
+    if (_syncStatusLabel == '未設定（端末内のみ）') return 'Local only';
+    if (_syncStatusLabel == '同期中...') return 'Syncing...';
+    if (_syncStatusLabel == '未同期') return 'Not synced';
+    return _syncStatusLabel;
+  }
+
+  /// 表示モードに応じた持ち物リスト表示名（デフォルト日本語項目の英訳フォールバック）
+  String _localizedPackingItem(String key) {
+    if (!_isEnglishMode) return key;
+    const map = <String, String>{
+      'エコバッグ・保冷バッグ（マルシェ・道の駅用）': 'Reusable Eco Bag',
+      'お風呂・温泉セット（タオル・着替え）': 'Onsen Towel & Change of Clothes',
+      'ボール・バドミントン・外遊び道具': 'Comfortable Walking Shoes',
+      '子どもの着替え・動きやすい靴': 'Foldable Umbrella',
+      '水筒・飲み物・おやつ': 'Water Bottle & Snacks',
+      '汗拭きタオル・ウェットティッシュ': 'Hand Sanitizer & Wet Wipes',
+      'モバイルバッテリー・充電ケーブル': 'Power Bank & Charging Cable',
+      '羽織る上着・レジャーシート': 'Light Jacket & Cash (JPY)',
+    };
+    return map[key] ?? key;
+  }
 
   /// 夫婦同期のステータス文字列
   String _syncStatusLabel = '未設定（端末内のみ）';
@@ -258,6 +312,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadSearchRadius();
     _initMonetization();
     _initCoupleSync();
+    _initDisplayMode();
 
     // スクロール位置を監視して「トップに戻るボタン」の表示/非表示を切り替え
     _exploreScrollController.addListener(() {
@@ -333,10 +388,21 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     if (nearest != null && nextAuto.isNotEmpty) {
-      final regionNames = nextAuto.map((r) => r.label).join('・');
-      final message = wasEmpty
-          ? '📍 現在地（${nearest.label}）に合わせて、${nearest.areaGroup}エリア（$regionNames）を地域タブに自動設定しました！（地域変更から手動追加・OFFも可能）'
-          : '📍 現在地（${nearest.label}）に合わせて、自動エリアを${nearest.areaGroup}（$regionNames）に切り替えました！${_manualRegions.isNotEmpty ? '（手動追加した地域はそのまま残っています）' : ''}';
+      final regionNames = nextAuto
+          .map((r) => _isEnglishMode ? r.englishLabel : r.label)
+          .join(_isEnglishMode ? ', ' : '・');
+      final groupName = TohokuRegion.localizedAreaGroup(
+        nearest.areaGroup,
+        isEnglish: _isEnglishMode,
+      );
+      final nearestName = _isEnglishMode ? nearest.englishLabel : nearest.label;
+      final message = _isEnglishMode
+          ? (wasEmpty
+              ? '📍 Auto-selected $groupName areas ($regionNames) based on your location ($nearestName).'
+              : '📍 Switched auto areas to $groupName ($regionNames) based on your location ($nearestName).')
+          : (wasEmpty
+              ? '📍 現在地（${nearest.label}）に合わせて、${nearest.areaGroup}エリア（$regionNames）を地域タブに自動設定しました！（地域変更から手動追加・OFFも可能）'
+              : '📍 現在地（${nearest.label}）に合わせて、自動エリアを${nearest.areaGroup}（$regionNames）に切り替えました！${_manualRegions.isNotEmpty ? '（手動追加した地域はそのまま残っています）' : ''}');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(message),
@@ -407,6 +473,7 @@ class _HomeScreenState extends State<HomeScreen> {
           _isCurrentLocationSelected ? loc?.longitude : null,
       mapCenterLabel:
           _isCurrentLocationSelected ? loc?.label : null,
+      isEnglish: _isEnglishMode,
     );
     if (!mounted) return;
     if (result.spots.isNotEmpty) {
@@ -1212,13 +1279,21 @@ class _HomeScreenState extends State<HomeScreen> {
     BuildContext context, {
     required bool isFromMap,
   }) async {
-    const options = <(int, String)>[
-      (1, '🚶 1km（徒歩圏・駅前）'),
-      (3, '🚲 3km（ご近所・車で約5分）'),
-      (5, '🚗 5km（標準・車で約10分）'),
-      (10, '🛣️ 10km（車で約20分）'),
-      (30, '🏔️ 30km（ドライブ広域）'),
-    ];
+    final options = _isEnglishMode
+        ? const <(int, String)>[
+            (1, '🚶 1 km (Walkable)'),
+            (3, '🚲 3 km (Neighborhood)'),
+            (5, '🚗 5 km (Default)'),
+            (10, '🛣️ 10 km (Short Trip)'),
+            (30, '🏔️ 30 km (Wide Area)'),
+          ]
+        : const <(int, String)>[
+            (1, '🚶 1km（徒歩圏・駅前）'),
+            (3, '🚲 3km（ご近所・車で約5分）'),
+            (5, '🚗 5km（標準・車で約10分）'),
+            (10, '🛣️ 10km（車で約20分）'),
+            (30, '🏔️ 30km（ドライブ広域）'),
+          ];
     final selected = await showModalBottomSheet<int>(
       context: context,
       showDragHandle: true,
@@ -1231,13 +1306,18 @@ class _HomeScreenState extends State<HomeScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  '📏 検索範囲を選択（現在地・地図周辺）',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                Text(
+                  _isEnglishMode
+                      ? '📏 Search Radius (Nearby / Map)'
+                      : '📏 検索範囲を選択（現在地・地図周辺）',
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '狭くするとすぐ近くのお店が漏れにくくなり、見当たらない場合は自動で広げて補完します',
+                  _isEnglishMode
+                      ? 'Smaller radius finds closer spots first; expands automatically if few results.'
+                      : '狭くするとすぐ近くのお店が漏れにくくなり、見当たらない場合は自動で広げて補完します',
                   style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                 ),
                 const SizedBox(height: 8),
@@ -1355,15 +1435,26 @@ class _HomeScreenState extends State<HomeScreen> {
     bool tempAutoEnabled = _autoRegionFollowEnabled;
     final selectedManualSet = _manualRegions.toSet();
 
-    final presets = <MapEntry<String, List<TohokuRegion>>>[
-      MapEntry('関東7都県', TohokuRegion.regionsByGroup('関東')),
-      MapEntry('関西6府県', TohokuRegion.regionsByGroup('関西')),
-      MapEntry('中部・北陸', TohokuRegion.regionsByGroup('中部・北陸')),
-      const MapEntry('東北6県', TohokuRegion.defaultTohokuRegions),
-      const MapEntry('北海道', [TohokuRegion.hokkaido]),
-      MapEntry('中国・四国', TohokuRegion.regionsByGroup('中国・四国')),
-      MapEntry('九州・沖縄', TohokuRegion.regionsByGroup('九州・沖縄')),
-    ];
+    final presets = _isEnglishMode
+        ? <MapEntry<String, List<TohokuRegion>>>[
+            const MapEntry('Top 6 Japan', TohokuRegion.defaultInboundRegions),
+            MapEntry('Kanto', TohokuRegion.regionsByGroup('関東')),
+            MapEntry('Kansai', TohokuRegion.regionsByGroup('関西')),
+            MapEntry('Chubu', TohokuRegion.regionsByGroup('中部・北陸')),
+            const MapEntry('Tohoku', TohokuRegion.defaultTohokuRegions),
+            const MapEntry('Hokkaido', [TohokuRegion.hokkaido]),
+            MapEntry('Chugoku / Shikoku', TohokuRegion.regionsByGroup('中国・四国')),
+            MapEntry('Kyushu / Okinawa', TohokuRegion.regionsByGroup('九州・沖縄')),
+          ]
+        : <MapEntry<String, List<TohokuRegion>>>[
+            MapEntry('関東7都県', TohokuRegion.regionsByGroup('関東')),
+            MapEntry('関西6府県', TohokuRegion.regionsByGroup('関西')),
+            MapEntry('中部・北陸', TohokuRegion.regionsByGroup('中部・北陸')),
+            const MapEntry('東北6県', TohokuRegion.defaultTohokuRegions),
+            const MapEntry('北海道', [TohokuRegion.hokkaido]),
+            MapEntry('中国・四国', TohokuRegion.regionsByGroup('中国・四国')),
+            MapEntry('九州・沖縄', TohokuRegion.regionsByGroup('九州・沖縄')),
+          ];
 
     final result = await showModalBottomSheet<
         ({bool autoEnabled, List<TohokuRegion> manualRegions})>(
@@ -1380,9 +1471,13 @@ class _HomeScreenState extends State<HomeScreen> {
             final orderedManual = TohokuRegion.values
                 .where((r) => selectedManualSet.contains(r))
                 .toList();
-            final autoSummary = _autoRegions.isEmpty
-                ? '現在地を取得すると、その地方の都道府県が自動で表示されます'
-                : '自動表示中: ${_autoRegions.map((r) => r.label).join('・')}（移動すると自動切替）';
+            final autoSummary = _isEnglishMode
+                ? (_autoRegions.isEmpty
+                    ? 'Enable GPS to automatically show nearby areas'
+                    : 'Auto: ${_autoRegions.map((r) => r.englishLabel).join(', ')} (updates as you move)')
+                : (_autoRegions.isEmpty
+                    ? '現在地を取得すると、その地方の都道府県が自動で表示されます'
+                    : '自動表示中: ${_autoRegions.map((r) => r.label).join('・')}（移動すると自動切替）');
 
             return DraggableScrollableSheet(
               initialChildSize: 0.78,
@@ -1396,21 +1491,25 @@ class _HomeScreenState extends State<HomeScreen> {
                       padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
                       child: Row(
                         children: [
-                          const Expanded(
+                          Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  '🗾 よく行くお出かけ地域の設定',
-                                  style: TextStyle(
+                                  _isEnglishMode
+                                      ? '🗾 Select Favorite Areas'
+                                      : '🗾 よく行くお出かけ地域の設定',
+                                  style: const TextStyle(
                                     fontSize: 16.5,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
-                                SizedBox(height: 2),
+                                const SizedBox(height: 2),
                                 Text(
-                                  '現在地に連動する「自動枠」と、常に残る「手動追加枠」を分けて設定できます',
-                                  style: TextStyle(fontSize: 12),
+                                  _isEnglishMode
+                                      ? 'Configure auto GPS areas and pinned travel destinations.'
+                                      : '現在地に連動する「自動枠」と、常に残る「手動追加枠」を分けて設定できます',
+                                  style: const TextStyle(fontSize: 12),
                                 ),
                               ],
                             ),
@@ -1444,9 +1543,11 @@ class _HomeScreenState extends State<HomeScreen> {
                                   tempAutoEnabled = val;
                                 });
                               },
-                              title: const Text(
-                                '📍 GPSに合わせて現在地エリアを自動切替',
-                                style: TextStyle(
+                              title: Text(
+                                _isEnglishMode
+                                    ? '📍 Auto-switch areas by GPS'
+                                    : '📍 GPSに合わせて現在地エリアを自動切替',
+                                style: const TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -1463,7 +1564,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           const SizedBox(height: 16),
                           Text(
-                            '⭐ 手動で固定追加する地域（GPSが変わっても消えません）',
+                            _isEnglishMode
+                                ? '⭐ Pinned Areas (stay visible even when moving)'
+                                : '⭐ 手動で固定追加する地域（GPSが変わっても消えません）',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.bold,
@@ -1472,7 +1575,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            '旅行先やよく行く地域を下のボタンから固定追加できます（現在 ${orderedManual.length}件）',
+                            _isEnglishMode
+                                ? 'Tap areas below to pin them (${orderedManual.length} pinned)'
+                                : '旅行先やよく行く地域を下のボタンから固定追加できます（現在 ${orderedManual.length}件）',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: colorScheme.onSurfaceVariant,
@@ -1511,7 +1616,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    group,
+                                    TohokuRegion.localizedAreaGroup(
+                                      group,
+                                      isEnglish: _isEnglishMode,
+                                    ),
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.bold,
@@ -1531,7 +1639,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                           style: const TextStyle(fontSize: 13),
                                         ),
                                         label: Text(
-                                          region.label,
+                                          region.localizedLabel(
+                                            isEnglish: _isEnglishMode,
+                                          ),
                                           style: TextStyle(
                                             fontSize: 12,
                                             fontWeight: isChecked
@@ -1573,7 +1683,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                 selectedManualSet.clear();
                               });
                             },
-                            child: const Text('手動選択をクリア'),
+                            child: Text(
+                              _isEnglishMode ? 'Clear Pinned' : '手動選択をクリア',
+                            ),
                           ),
                           const Spacer(),
                           FilledButton.icon(
@@ -1583,7 +1695,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             )),
                             icon: const Icon(Icons.check, size: 18),
                             label: Text(
-                              '保存して反映（手動 ${orderedManual.length}件）',
+                              _isEnglishMode
+                                  ? 'Save & Apply (${orderedManual.length} pinned)'
+                                  : '保存して反映（手動 ${orderedManual.length}件）',
                             ),
                           ),
                         ],
@@ -1660,6 +1774,7 @@ class _HomeScreenState extends State<HomeScreen> {
       },
       onOpenPrivacyPolicy: () =>
           _launchWebUrl(MonetizationService.privacyPolicyUrl),
+      isEnglish: _isEnglishMode,
     );
   }
 
@@ -1677,6 +1792,7 @@ class _HomeScreenState extends State<HomeScreen> {
     bool recovered = false;
     await showSearchQuotaExceededDialog(
       context,
+      isEnglish: _isEnglishMode,
       onRewardCompleted: () {
         recovered = true;
       },
@@ -1691,7 +1807,9 @@ class _HomeScreenState extends State<HomeScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '🎬 広告視聴ありがとうございます！+${MonetizationService.rewardRecoveryAmount}回回復し、検索を実行します（1回消費・残り$afterRem回）',
+              _isEnglishMode
+                  ? '🎬 Thanks for watching! +${MonetizationService.rewardRecoveryAmount} credits added — searching now ($afterRem left)'
+                  : '🎬 広告視聴ありがとうございます！+${MonetizationService.rewardRecoveryAmount}回回復し、検索を実行します（1回消費・残り$afterRem回）',
             ),
           ),
         );
@@ -1708,6 +1826,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await showSearchQuotaExceededDialog(
       context,
       isStandaloneRecovery: true,
+      isEnglish: _isEnglishMode,
       onRewardCompleted: () {
         recovered = true;
       },
@@ -1720,7 +1839,9 @@ class _HomeScreenState extends State<HomeScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          '🎬 広告視聴ありがとうございます！検索回数が +${MonetizationService.rewardRecoveryAmount}回（残り$newRem回）回復しました',
+          _isEnglishMode
+              ? '🎬 Thanks for watching! +${MonetizationService.rewardRecoveryAmount} credits added ($newRem left)'
+              : '🎬 広告視聴ありがとうございます！検索回数が +${MonetizationService.rewardRecoveryAmount}回（残り$newRem回）回復しました',
         ),
       ),
     );
@@ -1772,6 +1893,7 @@ class _HomeScreenState extends State<HomeScreen> {
       mapCenterLabel:
           _isCurrentLocationSelected ? _currentLocation?.label : null,
       searchRadiusKm: _searchRadiusKm,
+      isEnglish: _isEnglishMode,
     );
 
     if (!mounted) return;
@@ -1839,6 +1961,7 @@ class _HomeScreenState extends State<HomeScreen> {
       searchCenterLng: targetCenter.longitude,
       mapCenterLabel: centerLabel,
       searchRadiusKm: _searchRadiusKm,
+      isEnglish: _isEnglishMode,
     );
 
     if (!mounted) return;
@@ -2311,6 +2434,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final plan = GeminiOutingService.buildDayDrivePlanFromSpot(
       mainSpot: spot,
       regionalSpots: _allSpots,
+      isEnglish: _isEnglishMode,
     );
     final updated = List<TripPlan>.from(_tripPlans)..insert(0, plan);
     _updateTripPlans(updated);
@@ -2321,7 +2445,9 @@ class _HomeScreenState extends State<HomeScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          '🚗「${spot.title}」の1日ドライブコースしおりを作成しました！自由に編集できます',
+          _isEnglishMode
+              ? '📍 Created a 1-day plan for "${spot.title}"!'
+              : '🚗「${spot.title}」の1日ドライブコースしおりを作成しました！自由に編集できます',
         ),
       ),
     );
@@ -2334,8 +2460,10 @@ class _HomeScreenState extends State<HomeScreen> {
         ? _tripPlans[_selectedTripIndex.clamp(0, _tripPlans.length - 1)]
         : TripPlan(
             id: 'trip_$nowMs',
-            title: '🚗 ${spot.title}のお出かけしおり',
-            subtitle: '気になるスポットから作成',
+            title: _isEnglishMode
+                ? '📍 ${spot.title} Trip Plan'
+                : '🚗 ${spot.title}のお出かけしおり',
+            subtitle: _isEnglishMode ? 'Created from a saved spot' : '気になるスポットから作成',
             totalDays: 1,
             items: const [],
             updatedAtMs: nowMs,
@@ -2367,9 +2495,13 @@ class _HomeScreenState extends State<HomeScreen> {
     _updateTripPlans(list);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('📒「${current.title}」に「${spot.title}」を追加しました！'),
+        content: Text(
+          _isEnglishMode
+              ? '📒 Added "${spot.title}" to "${current.title}"!'
+              : '📒「${current.title}」に「${spot.title}」を追加しました！',
+        ),
         action: SnackBarAction(
-          label: 'しおりを見る',
+          label: _isEnglishMode ? 'View Plan' : 'しおりを見る',
           onPressed: () => setState(() => _currentTabIndex = 3),
         ),
       ),
@@ -2389,17 +2521,25 @@ class _HomeScreenState extends State<HomeScreen> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              title: const Row(
+              title: Row(
                 children: [
-                  Text('🎰 ', style: TextStyle(fontSize: 24)),
-                  Expanded(child: Text('おでかけナビ おみくじルーレット')),
+                  const Text('🎰 ', style: TextStyle(fontSize: 24)),
+                  Expanded(
+                    child: Text(
+                      _isEnglishMode
+                          ? 'Odekake Japan Random Pick'
+                          : 'おでかけナビ おみくじルーレット',
+                    ),
+                  ),
                 ],
               ),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    '現在の候補（${pool.length}件）から抽選されたおすすめスポットは…',
+                    _isEnglishMode
+                        ? 'Randomly picked from ${pool.length} matching spots:'
+                        : '現在の候補（${pool.length}件）から抽選されたおすすめスポットは…',
                     style: const TextStyle(fontSize: 12.5),
                   ),
                   const SizedBox(height: 12),
@@ -2418,8 +2558,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     child: Column(
                       children: [
-                        Text(picked.category.icon,
-                            style: const TextStyle(fontSize: 38)),
+                        Text(
+                          picked.category.localizedIcon(isEnglish: _isEnglishMode),
+                          style: const TextStyle(fontSize: 38),
+                        ),
                         const SizedBox(height: 6),
                         Text(
                           picked.title,
@@ -2437,7 +2579,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          '🚗 ${picked.driveTimeLabel} ｜ 📍 ${picked.address}',
+                          _isEnglishMode
+                              ? '🚃 ${picked.transitOrWalkLabel} ｜ 📍 ${picked.address}'
+                              : '🚗 ${picked.driveTimeLabel} ｜ 📍 ${picked.address}',
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             fontSize: 12,
@@ -2457,7 +2601,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     });
                   },
                   icon: const Icon(Icons.refresh, size: 18),
-                  label: const Text('もう一度回す！'),
+                  label: Text(_isEnglishMode ? 'Spin Again!' : 'もう一度回す！'),
                 ),
                 FilledButton.icon(
                   onPressed: () {
@@ -2465,7 +2609,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     _showSpotDetailSheet(this.context, picked);
                   },
                   icon: const Icon(Icons.celebration, size: 18),
-                  label: const Text('ここを詳しく見る'),
+                  label: Text(_isEnglishMode ? 'View Details' : 'ここを詳しく見る'),
                 ),
               ],
             );
@@ -2497,7 +2641,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '🌲「${spot.title}」をTimeTree・カレンダーへ登録',
+                    _isEnglishMode
+                        ? '📅 Add "${spot.title}" to Calendar'
+                        : '🌲「${spot.title}」をTimeTree・カレンダーへ登録',
                     style: const TextStyle(
                         fontSize: 16, fontWeight: FontWeight.bold),
                   ),
@@ -2506,8 +2652,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       const Icon(Icons.calendar_today, size: 18),
                       const SizedBox(width: 8),
-                      Text('お出かけ予定日: $dateStr',
-                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                      Text(
+                        _isEnglishMode
+                            ? 'Trip Date: $dateStr'
+                            : 'お出かけ予定日: $dateStr',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
                       const Spacer(),
                       TextButton(
                         onPressed: () async {
@@ -2523,7 +2673,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             setSheetState(() => selectedDate = picked);
                           }
                         },
-                        child: const Text('日付変更'),
+                        child: Text(_isEnglishMode ? 'Change Date' : '日付変更'),
                       ),
                     ],
                   ),
@@ -2532,30 +2682,42 @@ class _HomeScreenState extends State<HomeScreen> {
                     contentPadding: EdgeInsets.zero,
                     leading: const CircleAvatar(
                       backgroundColor: Color(0xFFE8F5E9),
-                      child: Text('🌲', style: TextStyle(fontSize: 20)),
+                      child: Text('📋', style: TextStyle(fontSize: 20)),
                     ),
-                    title: const Text(
-                      '① TimeTree用に予定メモをコピー',
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    title: Text(
+                      _isEnglishMode
+                          ? '1. Copy spot note for sharing'
+                          : '① TimeTree用に予定メモをコピー',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 14),
                     ),
-                    subtitle: const Text(
-                      '場所・所要時間・駐車場・URLを綺麗にコピーし、TimeTreeにそのままペーストできます',
-                      style: TextStyle(fontSize: 12),
+                    subtitle: Text(
+                      _isEnglishMode
+                          ? 'Copies place name, address, hours, and link ready to paste.'
+                          : '場所・所要時間・駐車場・URLを綺麗にコピーし、TimeTreeにそのままペーストできます',
+                      style: const TextStyle(fontSize: 12),
                     ),
                     trailing: FilledButton.tonal(
                       onPressed: () {
                         Clipboard.setData(
-                            ClipboardData(text: spot.toTimeTreeCopyText()));
+                          ClipboardData(
+                            text: spot.toTimeTreeCopyText(
+                              isEnglish: _isEnglishMode,
+                            ),
+                          ),
+                        );
                         Navigator.of(sheetCtx).pop();
                         ScaffoldMessenger.of(this.context).showSnackBar(
-                          const SnackBar(
+                          SnackBar(
                             content: Text(
-                                '🌲 TimeTree用にコピーしました！TimeTreeアプリにそのまま貼り付けできます'),
+                              _isEnglishMode
+                                  ? '📋 Spot details copied!'
+                                  : '🌲 TimeTree用にコピーしました！TimeTreeアプリにそのまま貼り付けできます',
+                            ),
                           ),
                         );
                       },
-                      child: const Text('コピー'),
+                      child: Text(_isEnglishMode ? 'Copy' : 'コピー'),
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -2565,22 +2727,29 @@ class _HomeScreenState extends State<HomeScreen> {
                       backgroundColor: Color(0xFFE3F2FD),
                       child: Text('📅', style: TextStyle(fontSize: 20)),
                     ),
-                    title: const Text(
-                      '② Googleカレンダーに登録（TimeTree連携対応）',
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    title: Text(
+                      _isEnglishMode
+                          ? '2. Add to Google Calendar'
+                          : '② Googleカレンダーに登録（TimeTree連携対応）',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 14),
                     ),
-                    subtitle: const Text(
-                      'TimeTreeの「OSカレンダーを表示」をONにしていれば、登録するとTimeTreeにも自動表示されます！',
-                      style: TextStyle(fontSize: 12),
+                    subtitle: Text(
+                      _isEnglishMode
+                          ? 'Opens Google Calendar with this spot pre-filled for your selected date.'
+                          : 'TimeTreeの「OSカレンダーを表示」をONにしていれば、登録するとTimeTreeにも自動表示されます！',
+                      style: const TextStyle(fontSize: 12),
                     ),
                     trailing: FilledButton(
                       onPressed: () {
-                        final calUrl = spot.toGoogleCalendarUrl(selectedDate);
+                        final calUrl = spot.toGoogleCalendarUrl(
+                          selectedDate,
+                          isEnglish: _isEnglishMode,
+                        );
                         Navigator.of(sheetCtx).pop();
                         _launchWebUrl(calUrl);
                       },
-                      child: const Text('登録する'),
+                      child: Text(_isEnglishMode ? 'Add' : '登録する'),
                     ),
                   ),
                 ],
@@ -2597,20 +2766,96 @@ class _HomeScreenState extends State<HomeScreen> {
     showVisitedStampEditorDialog(
       context: context,
       spot: spot,
+      isEnglish: _isEnglishMode,
       onSave: _updateVisitedSpot,
     );
   }
 
   /// 外部Googleマップアプリを起動してナビを開始する
+  /// JP / EN モードに応じてブラウザタブ・タスク一覧のアプリタイトルを更新する
+  void _syncAppTitle(bool isEnglish) {
+    try {
+      SystemChrome.setApplicationSwitcherDescription(
+        ApplicationSwitcherDescription(
+          label: isEnglish ? 'Odekake Japan' : 'おでかけナビ',
+        ),
+      );
+    } catch (_) {}
+  }
+
+  /// 初期表示モード（JP / EN）を読み込み、訪日客モード時は東京デフォルト等を適用する
+  Future<void> _initDisplayMode() async {
+    final mode = await AppLocaleService.loadInitialMode();
+    if (!mounted) return;
+    final nextEnglish = mode == AppDisplayMode.inboundEnglish;
+    _syncAppTitle(nextEnglish);
+    setState(() {
+      _isEnglishMode = nextEnglish;
+      if (nextEnglish && _currentLocation == null) {
+        _isCurrentLocationSelected = false;
+        _selectedRegion = TohokuRegion.tokyo;
+        _mapCenterLatLng = LatLng(
+          TohokuRegion.tokyo.centerLat,
+          TohokuRegion.tokyo.centerLng,
+        );
+        _aiSummaryComment =
+            '🗺️ [Tokyo] Explore top food, shopping, nightlife & hidden gems in Japan.';
+      }
+    });
+  }
+
+  /// ヘッダーの JP / EN ボタンで表示モードを切り替えて保存・即時再取得する
+  Future<void> _toggleLanguageMode() async {
+    final nextEnglish = !_isEnglishMode;
+    await AppLocaleService.saveMode(
+      nextEnglish ? AppDisplayMode.inboundEnglish : AppDisplayMode.japanese,
+    );
+    if (!mounted) return;
+    _syncAppTitle(nextEnglish);
+    setState(() {
+      _isEnglishMode = nextEnglish;
+      _selectedCategory = null;
+      _selectedCustomGenre = null;
+      _mapAreaCategories.clear();
+      if (nextEnglish && _currentLocation == null) {
+        _isCurrentLocationSelected = false;
+        _selectedRegion = TohokuRegion.tokyo;
+        _aiSummaryComment =
+            '🗺️ [Tokyo] Explore top food, shopping, nightlife & hidden gems in Japan.';
+      } else if (nextEnglish) {
+        _aiSummaryComment =
+            '🗺️ [$_activeAreaLabel] Exploring top spots in English...';
+      } else {
+        _aiSummaryComment =
+            '🗺️ 【$_activeAreaLabel】Googleマップ＆AIによる厳選お出かけスポットを表示しています！';
+      }
+    });
+    if (!mounted) return;
+    // テスト環境ではネットワーク呼び出しを行わない
+    final isTestBinding =
+        WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    if (!isTestBinding) {
+      await _runAiSearch();
+    }
+  }
+
   Future<void> _launchGoogleMaps(OutingSpot spot) async {
-    final uri = Uri.parse(spot.googleMapsUrl);
+    final targetUrl =
+        _isEnglishMode ? spot.googleMapsTransitUrl : spot.googleMapsUrl;
+    final uri = Uri.parse(targetUrl);
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } else {
-      await Clipboard.setData(ClipboardData(text: spot.googleMapsUrl));
+      await Clipboard.setData(ClipboardData(text: targetUrl));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('🗺️ GoogleマップのURLをコピーしました！')),
+        SnackBar(
+          content: Text(
+            _isEnglishMode
+                ? '🗺️ Google Maps link copied!'
+                : '🗺️ GoogleマップのURLをコピーしました！',
+          ),
+        ),
       );
     }
   }
@@ -2685,14 +2930,17 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'おでかけナビ',
+                  Text(
+                    _isEnglishMode ? 'Odekake Japan' : 'おでかけナビ',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.bold),
                   ),
                   Text(
-                    'エリア: ${_isCurrentLocationSelected ? "現在地（${_currentLocation?.label ?? _selectedRegion.label}）" : _selectedRegion.label}',
+                    _isEnglishMode
+                        ? 'Area: ${_isCurrentLocationSelected ? "Nearby (${_currentLocation?.localizedLabel(isEnglish: true) ?? _selectedRegion.englishLabel})" : _selectedRegion.englishLabel}'
+                        : 'エリア: ${_isCurrentLocationSelected ? "現在地（${_currentLocation?.label ?? _selectedRegion.label}）" : _selectedRegion.label}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -2706,6 +2954,25 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 2),
+            child: Tooltip(
+              message: _isEnglishMode
+                  ? 'Switch to Japanese (おでかけナビ)'
+                  : 'Switch to English (Odekake Japan)',
+              child: SafeActionChip(
+                visualDensity: VisualDensity.compact,
+                label: Text(
+                  _isEnglishMode ? 'JP' : 'EN',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                onPressed: _toggleLanguageMode,
+              ),
+            ),
+          ),
           // 共有ルーム参加時のみメンバー（A / B）ワンタップ切替バッジを表示
           if (_coupleRoomCode.isNotEmpty)
             Builder(
@@ -2742,9 +3009,13 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           IconButton(
             visualDensity: VisualDensity.compact,
-            tooltip: MonetizationService.enablePremiumSubscription
-                ? '👑 プラン・広告設定'
-                : 'ℹ️ アプリ情報・規約',
+            tooltip: _isEnglishMode
+                ? (MonetizationService.enablePremiumSubscription
+                    ? '👑 Plan & Ads'
+                    : 'ℹ️ App Info & Terms')
+                : (MonetizationService.enablePremiumSubscription
+                    ? '👑 プラン・広告設定'
+                    : 'ℹ️ アプリ情報・規約'),
             onPressed: _openPremiumSheet,
             icon: Icon(
               MonetizationService.enablePremiumSubscription
@@ -2760,13 +3031,13 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           IconButton(
             visualDensity: VisualDensity.compact,
-            tooltip: '🎒 持ち物チェック',
+            tooltip: _isEnglishMode ? '🎒 Packing Checklist' : '🎒 持ち物チェック',
             onPressed: () => _showPackingListSheet(context),
             icon: const Icon(Icons.backpack_outlined),
           ),
           IconButton(
             visualDensity: VisualDensity.compact,
-            tooltip: '出発エリアの設定',
+            tooltip: _isEnglishMode ? 'Set Starting Area' : '出発エリアの設定',
             onPressed: () => _showDepartureAreaDialog(context),
             icon: const Icon(Icons.edit_location_alt_outlined),
           ),
@@ -2790,7 +3061,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: FavoritesScreen(
                     favoriteSpots: _favoriteSpots,
                     coupleRoomCode: _coupleRoomCode,
-                    syncStatusLabel: _syncStatusLabel,
+                    syncStatusLabel: _displaySyncStatusLabel,
                     myRole: _myRole,
                     onChangeMyRole: _setMyRole,
                     onTriggerSync: _triggerCloudSync,
@@ -2806,6 +3077,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         _showSpotDetailSheet(context, spot),
                     isPremium: _isPremium,
                     onOpenPremium: _openPremiumSheet,
+                    isEnglish: _isEnglishMode,
                   ),
                 ),
                 GestureDetector(
@@ -2821,6 +3093,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     onTriggerSync: _triggerCloudSync,
                     isPremium: _isPremium,
                     onOpenPremium: _openPremiumSheet,
+                    isEnglish: _isEnglishMode,
                   ),
                 ),
               ],
@@ -2830,12 +3103,13 @@ class _HomeScreenState extends State<HomeScreen> {
             AdBannerBar(
               onOpenPremium: _openPremiumSheet,
               onOpenAffiliateUrl: _launchWebUrl,
+              isEnglish: _isEnglishMode,
             ),
         ],
       ),
       floatingActionButton: (_currentTabIndex == 0 && _showBackToTop)
           ? FloatingActionButton.small(
-              tooltip: 'トップに戻る',
+              tooltip: _isEnglishMode ? 'Back to top' : 'トップに戻る',
               backgroundColor: colorScheme.primaryContainer,
               foregroundColor: colorScheme.onPrimaryContainer,
               onPressed: () {
@@ -2855,15 +3129,15 @@ class _HomeScreenState extends State<HomeScreen> {
           selectedIndex: _currentTabIndex,
           onDestinationSelected: _selectBottomTab,
         destinations: [
-          const NavigationDestination(
-            icon: Icon(Icons.explore_outlined),
-            selectedIcon: Icon(Icons.explore),
-            label: 'AI提案・検索',
+          NavigationDestination(
+            icon: const Icon(Icons.explore_outlined),
+            selectedIcon: const Icon(Icons.explore),
+            label: _isEnglishMode ? 'Explore' : 'AI提案・検索',
           ),
-          const NavigationDestination(
-            icon: Icon(Icons.map_outlined),
-            selectedIcon: Icon(Icons.map),
-            label: 'ドライブ地図',
+          NavigationDestination(
+            icon: const Icon(Icons.map_outlined),
+            selectedIcon: const Icon(Icons.map),
+            label: _isEnglishMode ? 'Map' : 'ドライブ地図',
           ),
           NavigationDestination(
             icon: Badge(
@@ -2876,7 +3150,7 @@ class _HomeScreenState extends State<HomeScreen> {
               label: Text('${_favoriteSpots.length}'),
               child: const Icon(Icons.favorite),
             ),
-            label: '行きたいリスト',
+            label: _isEnglishMode ? 'Saved' : '行きたいリスト',
           ),
           NavigationDestination(
             icon: Badge(
@@ -2889,7 +3163,7 @@ class _HomeScreenState extends State<HomeScreen> {
               label: Text('${_tripPlans.length}'),
               child: const Icon(Icons.event_note),
             ),
-            label: '旅のしおり',
+            label: _isEnglishMode ? 'Trip Plan' : '旅のしおり',
           ),
         ],
       ),
@@ -2914,7 +3188,9 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           Expanded(
             child: Text(
-              '🔍 本日の検索 残り$_remainingSearches回',
+              _isEnglishMode
+                  ? '🔍 $_remainingSearches free searches left today'
+                  : '🔍 本日の検索 残り$_remainingSearches回',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -2939,9 +3215,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 child: Text(
-                  isZero
-                      ? '🎬 広告で+${MonetizationService.rewardRecoveryAmount}回回復'
-                      : '🎬 +${MonetizationService.rewardRecoveryAmount}回回復',
+                  _isEnglishMode
+                      ? '🎬 +${MonetizationService.rewardRecoveryAmount} Refill'
+                      : (isZero
+                          ? '🎬 広告で+${MonetizationService.rewardRecoveryAmount}回回復'
+                          : '🎬 +${MonetizationService.rewardRecoveryAmount}回回復'),
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.bold,
@@ -2984,7 +3262,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => _runAiSearch(),
                   decoration: InputDecoration(
-                    hintText: '目的地・キーワード（例：東京駅、みなとみらい）＋下のボタンで周辺検索！',
+                    hintText: _isEnglishMode
+                        ? 'Search ramen, Shibuya, Kyoto, Halal...'
+                        : '目的地・キーワード（例：東京駅、みなとみらい）＋下のボタンで周辺検索！',
                     prefixIcon:
                         Icon(Icons.auto_awesome, color: colorScheme.primary),
                     suffixIcon: Row(
@@ -2992,7 +3272,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         if (_searchController.text.isNotEmpty)
                           IconButton(
-                            tooltip: 'クリア',
+                            tooltip: _isEnglishMode ? 'Clear' : 'クリア',
                             onPressed: () {
                               _searchController.clear();
                               setState(() {});
@@ -3009,7 +3289,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   const EdgeInsets.symmetric(horizontal: 14),
                               minimumSize: const Size(60, 38),
                             ),
-                            child: const Text('検索'),
+                            child: Text(_isEnglishMode ? 'Search' : '検索'),
                           ),
                         ),
                       ],
@@ -3050,7 +3330,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       : colorScheme.onSurfaceVariant,
                                 ),
                           label: Text(
-                            '現在地',
+                            _isEnglishMode ? 'Nearby' : '現在地',
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: _isCurrentLocationSelected
@@ -3064,7 +3344,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           onSelected: (_) => _selectCurrentLocationAndSearch(),
                         ),
                       ),
-                      ..._visibleRegions.map((region) {
+                      ..._activeVisibleRegions.map((region) {
                         final isSelected =
                             !_isCurrentLocationSelected &&
                             _selectedRegion == region;
@@ -3076,7 +3356,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               style: const TextStyle(fontSize: 13),
                             ),
                             label: Text(
-                              region.label,
+                              region.localizedLabel(isEnglish: _isEnglishMode),
                               style: TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: isSelected
@@ -3094,9 +3374,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         padding: const EdgeInsets.only(left: 2),
                         child: SafeActionChip(
                           avatar: const Icon(Icons.tune, size: 15),
-                          label: const Text(
-                            '地域変更',
-                            style: TextStyle(
+                          label: Text(
+                            _isEnglishMode ? 'Edit Areas' : '地域変更',
+                            style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                             ),
@@ -3123,16 +3403,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      ..._visibleCategories.map((cat) {
+                      ..._activeVisibleCategories.map((cat) {
                         final isSelected = _selectedCustomGenre == null &&
                             _selectedCategory == cat;
                         return Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: SafeChoiceChip(
-                            avatar: Text(cat.icon,
-                                style: const TextStyle(fontSize: 15)),
+                            avatar: Text(
+                              cat.localizedIcon(isEnglish: _isEnglishMode),
+                              style: const TextStyle(fontSize: 15),
+                            ),
                             label: Text(
-                              cat.label,
+                              cat.localizedLabel(isEnglish: _isEnglishMode),
                               style: TextStyle(
                                 fontWeight: isSelected
                                     ? FontWeight.bold
@@ -3176,31 +3458,65 @@ class _HomeScreenState extends State<HomeScreen> {
                         );
                       }),
                       SafeChoiceChip(
-                        label:
-                            const Text('すべて', style: TextStyle(fontSize: 12.5)),
+                        label: Text(
+                          _isEnglishMode ? 'All' : 'すべて',
+                          style: const TextStyle(fontSize: 12.5),
+                        ),
                         selected: _selectedCategory == null &&
                             _selectedCustomGenre == null &&
                             _selectedTag == null,
                         onSelected: (_) => _selectGenreAndSearch(null),
                       ),
                       const SizedBox(width: 6),
-                      SafeActionChip(
-                        avatar: const Icon(Icons.add_circle_outline, size: 15),
-                        label: const Text(
-                          'ジャンル追加',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                      if (!_isEnglishMode)
+                        SafeActionChip(
+                          avatar: const Icon(Icons.add_circle_outline, size: 15),
+                          label: const Text(
+                            'ジャンル追加',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
+                          backgroundColor: colorScheme.surfaceContainerHighest
+                              .withValues(alpha: 0.6),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _showCustomizeGenresSheet,
                         ),
-                        backgroundColor: colorScheme.surfaceContainerHighest
-                            .withValues(alpha: 0.6),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: _showCustomizeGenresSheet,
-                      ),
                     ],
                   ),
                 ),
+                if (_isEnglishMode) ...[
+                  const SizedBox(height: 6),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: _inboundQuickKeywords.map((kw) {
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: SafeActionChip(
+                            label: Text(
+                              kw,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            backgroundColor: colorScheme.secondaryContainer
+                                .withValues(alpha: 0.55),
+                            onPressed: _isSearchingAi
+                                ? null
+                                : () {
+                                    _searchController.text = kw;
+                                    _runAiSearch();
+                                  },
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 6),
 
                 // 5. 検索範囲 ＆ Google検索ショートカット ＆ 天候・駐車場・入場料フィルタ
@@ -3216,7 +3532,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             color: colorScheme.primary,
                           ),
                           label: Text(
-                            '📏 範囲: ${_searchRadiusKm}km',
+                            _isEnglishMode
+                                ? '📏 Radius: ${_searchRadiusKm}km'
+                                : '📏 範囲: ${_searchRadiusKm}km',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
@@ -3242,7 +3560,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           color: colorScheme.primary,
                         ),
                         label: Text(
-                          'Googleで$_activeAreaLabelのイベント検索',
+                          _isEnglishMode
+                              ? 'Events in $_activeAreaLabel'
+                              : 'Googleで$_activeAreaLabelのイベント検索',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -3255,15 +3575,18 @@ class _HomeScreenState extends State<HomeScreen> {
                         onPressed: () => _launchWebUrl(
                           AffiliateLinkBuilder.buildGoogleEventSearchUrl(
                             areaName: _activeAreaLabel,
+                            isEnglish: _isEnglishMode,
                           ),
                         ),
                       ),
                       const SizedBox(width: 6),
                       SafeFilterChip(
                         avatar: const Text('☔', style: TextStyle(fontSize: 13)),
-                        label: const Text('雨・寒い日安心モード',
-                            style: TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.bold)),
+                        label: Text(
+                          _isEnglishMode ? 'Rainy Day Mode' : '雨・寒い日安心モード',
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.bold),
+                        ),
                         selected: _isRainOrColdMode,
                         selectedColor: Colors.lightBlue.shade100,
                         visualDensity: VisualDensity.compact,
@@ -3274,9 +3597,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(width: 6),
                       SafeActionChip(
                         avatar: const Text('🎰', style: TextStyle(fontSize: 13)),
-                        label: const Text('おみくじルーレット',
-                            style: TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.bold)),
+                        label: Text(
+                          _isEnglishMode ? 'Random Pick' : 'おみくじルーレット',
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.bold),
+                        ),
                         backgroundColor: Colors.amber.shade50,
                         visualDensity: VisualDensity.compact,
                         onPressed: () => _showExploreRouletteDialog(context),
@@ -3284,35 +3609,42 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(width: 6),
                       SafeActionChip(
                         avatar: const Text('📒', style: TextStyle(fontSize: 13)),
-                        label: const Text('旅のしおり',
-                            style: TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.bold)),
+                        label: Text(
+                          _isEnglishMode ? 'Trip Plan' : '旅のしおり',
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.bold),
+                        ),
                         backgroundColor: Colors.orange.shade50,
                         visualDensity: VisualDensity.compact,
                         onPressed: () => setState(() => _currentTabIndex = 3),
                       ),
                       const SizedBox(width: 6),
-                      SafeFilterChip(
-                        avatar: Text(SpotTag.freeParking.icon,
-                            style: const TextStyle(fontSize: 13)),
-                        label: Text(SpotTag.freeParking.label,
-                            style: const TextStyle(fontSize: 12)),
-                        selected: _selectedTag == SpotTag.freeParking,
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (_) {
-                          setState(() {
-                            _selectedTag = _selectedTag == SpotTag.freeParking
-                                ? null
-                                : SpotTag.freeParking;
-                          });
-                        },
-                      ),
-                      const SizedBox(width: 6),
+                      if (!_isEnglishMode) ...[
+                        SafeFilterChip(
+                          avatar: Text(SpotTag.freeParking.icon,
+                              style: const TextStyle(fontSize: 13)),
+                          label: Text(SpotTag.freeParking.label,
+                              style: const TextStyle(fontSize: 12)),
+                          selected: _selectedTag == SpotTag.freeParking,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (_) {
+                            setState(() {
+                              _selectedTag = _selectedTag == SpotTag.freeParking
+                                  ? null
+                                  : SpotTag.freeParking;
+                            });
+                          },
+                        ),
+                        const SizedBox(width: 6),
+                      ],
                       SafeFilterChip(
                         avatar: Text(SpotTag.freeEntry.icon,
                             style: const TextStyle(fontSize: 13)),
-                        label: Text(SpotTag.freeEntry.label,
-                            style: const TextStyle(fontSize: 12)),
+                        label: Text(
+                          SpotTag.freeEntry
+                              .localizedLabel(isEnglish: _isEnglishMode),
+                          style: const TextStyle(fontSize: 12),
+                        ),
                         selected: _selectedTag == SpotTag.freeEntry,
                         visualDensity: VisualDensity.compact,
                         onSelected: (_) {
@@ -3359,7 +3691,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      '$_activeAreaLabelのお出かけスポットを検索中...',
+                                      _isEnglishMode
+              ? '🔍 Searching spots in $_activeAreaLabel...'
+              : '$_activeAreaLabelのお出かけスポットを検索中...',
                                       style: const TextStyle(
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.bold),
@@ -3401,7 +3735,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     Icon(Icons.search_off,
                         size: 48, color: colorScheme.outline),
                     const SizedBox(height: 8),
-                    const Text('条件に合うスポットが見つかりませんでした'),
+                    Text(
+                      _isEnglishMode
+                          ? 'No matching spots found'
+                          : '条件に合うスポットが見つかりませんでした',
+                    ),
                     const SizedBox(height: 8),
                     OutlinedButton(
                       onPressed: () {
@@ -3413,7 +3751,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         });
                         _selectGenreAndSearch(null);
                       },
-                      child: const Text('条件をリセットする'),
+                      child: Text(
+                        _isEnglishMode ? 'Reset filters' : '条件をリセットする',
+                      ),
                     ),
                   ],
                 ),
@@ -3430,9 +3770,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     final slotIndex = ((index + 1) ~/ 4) - 1;
                     return InFeedNativeAdCard(
                       slotIndex: slotIndex,
-                      regionLabel: _selectedRegion.label,
+                      regionLabel:
+                          _selectedRegion.localizedLabel(isEnglish: _isEnglishMode),
                       onOpenAffiliateUrl: _launchWebUrl,
                       onOpenPremium: _openPremiumSheet,
+                      isEnglish: _isEnglishMode,
                     );
                   }
                   final spotIndex =
@@ -3467,7 +3809,9 @@ class _HomeScreenState extends State<HomeScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '【${weather.areaName}の週末天気】 ${weather.summaryText}',
+                  _isEnglishMode
+                      ? '[$_activeAreaLabel Weekend Weather] ${weather.localizedSummaryText(isEnglish: true)}'
+                      : '【${weather.areaName}の週末天気】 ${weather.summaryText}',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
@@ -3476,7 +3820,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  weather.adviceComment,
+                  weather.localizedAdvice(isEnglish: _isEnglishMode),
                   style: TextStyle(fontSize: 11, color: Colors.blue.shade900),
                 ),
               ],
@@ -3718,7 +4062,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                           child: Text(
-                            '${spot.category.icon} ${spot.category.label}',
+                            '${spot.category.localizedIcon(isEnglish: _isEnglishMode)} ${spot.category.localizedLabel(isEnglish: _isEnglishMode)}',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
@@ -3738,12 +4082,20 @@ class _HomeScreenState extends State<HomeScreen> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.directions_car,
-                                  size: 14,
-                                  color: colorScheme.onPrimaryContainer),
+                              Icon(
+                                _isEnglishMode
+                                    ? (spot.distanceKm < 2.0
+                                        ? Icons.directions_walk
+                                        : Icons.train)
+                                    : Icons.directions_car,
+                                size: 14,
+                                color: colorScheme.onPrimaryContainer,
+                              ),
                               const SizedBox(width: 4),
                               Text(
-                                spot.driveTimeLabel,
+                                _isEnglishMode
+                                    ? spot.transitOrWalkLabel
+                                    : spot.driveTimeLabel,
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
@@ -3772,7 +4124,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                   style: const TextStyle(fontSize: 12)),
                               const SizedBox(width: 4),
                               Text(
-                                spot.sourceBadgeLabel,
+                                spot.localizedSourceBadgeLabel(
+                                    isEnglish: _isEnglishMode),
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.bold,
@@ -3811,7 +4164,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                   Border.all(color: Colors.deepOrange.shade300),
                             ),
                             child: Text(
-                              '💮 行ったよ！(${"★" * spot.visitedRating})',
+                              _isEnglishMode
+                                  ? '💮 Visited (${"★" * spot.visitedRating})'
+                                  : '💮 行ったよ！(${"★" * spot.visitedRating})',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
@@ -3824,7 +4179,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(width: 4),
                   IconButton.filledTonal(
-                    tooltip: '行きたい！リストに追加',
+                    tooltip: _isEnglishMode ? 'Save to list' : '行きたい！リストに追加',
                     onPressed: () => _toggleFavorite(spot),
                     icon: Icon(
                       spot.isFavorite ? Icons.favorite : Icons.favorite_border,
@@ -3865,7 +4220,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      '${tag.icon} ${tag.label}',
+                      '${tag.icon} ${tag.localizedLabel(isEnglish: _isEnglishMode)}',
                       style: const TextStyle(
                           fontSize: 11.5, fontWeight: FontWeight.w500),
                     ),
@@ -3910,32 +4265,35 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('🅿️ ', style: TextStyle(fontSize: 13)),
-                        Expanded(
-                          child: Text(
-                            spot.parkingInfo,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: colorScheme.primary,
+                    if (!_isEnglishMode) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('🅿️ ', style: TextStyle(fontSize: 13)),
+                          Expanded(
+                            child: Text(
+                              spot.parkingInfo,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: colorScheme.primary,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
               const SizedBox(height: 12),
 
               // おすすめポイント
-              const Text(
-                '✨ おすすめポイント',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+              Text(
+                _isEnglishMode ? '✨ Highlights' : '✨ おすすめポイント',
+                style:
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 4),
               ...spot.recommendPoints.map((point) {
@@ -3988,7 +4346,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                   const Text('💬 ',
                                       style: TextStyle(fontSize: 14)),
                                   Text(
-                                    'Googleマップのレビュー・評価',
+                                    _isEnglishMode
+                                        ? 'Google Maps Reviews'
+                                        : 'Googleマップのレビュー・評価',
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.bold,
@@ -4006,7 +4366,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   child: Text(
-                                    spot.googleRatingBadgeText,
+                                    spot.localizedGoogleRatingBadgeText(
+                                        isEnglish: _isEnglishMode),
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.bold,
@@ -4021,7 +4382,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         InkWell(
                           onTap: () => _launchGoogleMaps(spot),
                           child: Text(
-                            'クチコミを見る ➔',
+                            _isEnglishMode ? 'View reviews →' : 'クチコミを見る ➔',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
@@ -4050,7 +4411,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     ] else ...[
                       const SizedBox(height: 4),
                       Text(
-                        '📍「${spot.title}」の最新クチコミ・写真をGoogleマップで確認できます',
+                        _isEnglishMode
+                            ? '📍 View latest reviews & photos for "${spot.title}" on Google Maps'
+                            : '📍「${spot.title}」の最新クチコミ・写真をGoogleマップで確認できます',
                         style: TextStyle(
                           fontSize: 11.5,
                           color: Colors.blueGrey.shade800,
@@ -4077,8 +4440,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     icon: const Icon(Icons.open_in_new, size: 16),
                     label: Text(
                       spot.url.isNotEmpty
-                          ? '🌐 ${spot.sourceBadgeLabel}の元記事・公式を見る'
-                          : '🔍 Webで最新情報を検索',
+                          ? (_isEnglishMode
+                              ? '🌐 Open Official / Google Maps'
+                              : '🌐 ${spot.sourceBadgeLabel}の元記事・公式を見る')
+                          : (_isEnglishMode
+                              ? '🔍 Search on Web'
+                              : '🔍 Webで最新情報を検索'),
                       style: const TextStyle(
                           fontSize: 12.5, fontWeight: FontWeight.bold),
                     ),
@@ -4091,6 +4458,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       spot.visitedMemory.isNotEmpty))
                 VisitedMemoryBox(
                   spot: spot,
+                  isEnglish: _isEnglishMode,
                   onEditTap: () => _showQuickVisitedDialog(context, spot),
                 ),
 
@@ -4124,9 +4492,13 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         icon: const Icon(Icons.travel_explore, size: 17),
                         label: Text(
-                          isDiningSpot
-                              ? '📸🌳 この周辺の観光地・公園・屋内スポットを地図で探す'
-                              : '🍽️ この周辺のランチ・食事処を地図で探す',
+                          _isEnglishMode
+                              ? (isDiningSpot
+                                  ? '📸 Explore nearby attractions on Map'
+                                  : '🍜 Find nearby food on Map')
+                              : (isDiningSpot
+                                  ? '📸🌳 この周辺の観光地・公園・屋内スポットを地図で探す'
+                                  : '🍽️ この周辺のランチ・食事処を地図で探す'),
                           style: const TextStyle(
                               fontSize: 12, fontWeight: FontWeight.bold),
                         ),
@@ -4145,24 +4517,33 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     SafeActionChip(
                       avatar: const Text('🚗', style: TextStyle(fontSize: 12)),
-                      label: const Text('1日ドライブしおり作成',
-                          style: TextStyle(
-                              fontSize: 11.5, fontWeight: FontWeight.bold)),
+                      label: Text(
+                        _isEnglishMode ? 'Create 1-Day Plan' : '1日ドライブしおり作成',
+                        style: const TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.bold),
+                      ),
                       backgroundColor: Colors.orange.shade50,
                       visualDensity: VisualDensity.compact,
                       onPressed: () => _createDayDrivePlanFromSpot(spot),
                     ),
                     SafeActionChip(
                       avatar: const Text('📋', style: TextStyle(fontSize: 12)),
-                      label: const Text('しおりに追加',
-                          style: TextStyle(fontSize: 11.5)),
+                      label: Text(
+                        _isEnglishMode ? 'Add to Trip' : 'しおりに追加',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
                       visualDensity: VisualDensity.compact,
                       onPressed: () => _addSpotToCurrentTripPlan(spot),
                     ),
                     SafeActionChip(
-                      avatar: const Text('🌲', style: TextStyle(fontSize: 12)),
-                      label: const Text('TimeTree・カレンダー',
-                          style: TextStyle(fontSize: 11.5)),
+                      avatar: Text(
+                        _isEnglishMode ? '📅' : '🌲',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      label: Text(
+                        _isEnglishMode ? 'Calendar' : 'TimeTree・カレンダー',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
                       backgroundColor: Colors.teal.shade50,
                       visualDensity: VisualDensity.compact,
                       onPressed: () =>
@@ -4171,7 +4552,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     SafeActionChip(
                       avatar: const Text('💮', style: TextStyle(fontSize: 12)),
                       label: Text(
-                        spot.isVisited ? '行ったよ編集' : '行ったよ！記録',
+                        _isEnglishMode
+                            ? (spot.isVisited ? 'Edit Visit' : 'Visited')
+                            : (spot.isVisited ? '行ったよ編集' : '行ったよ！記録'),
                         style: const TextStyle(fontSize: 11.5),
                       ),
                       backgroundColor:
@@ -4190,7 +4573,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: OutlinedButton.icon(
                       onPressed: () => _jumpToMapAndSearchNearby(spot, null),
                       icon: const Icon(Icons.location_on_outlined, size: 18),
-                      label: const Text('マップで位置を見る'),
+                      label: Text(
+                        _isEnglishMode ? 'View on Map' : 'マップで位置を見る',
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -4198,7 +4583,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: FilledButton.tonalIcon(
                       onPressed: () => _showSpotDetailSheet(context, spot),
                       icon: const Icon(Icons.info_outline, size: 18),
-                      label: const Text('詳細・共有'),
+                      label: Text(
+                        _isEnglishMode ? 'Details & Share' : '詳細・共有',
+                      ),
                     ),
                   ),
                 ],
@@ -4357,7 +4744,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       const Text('🌤️ ', style: TextStyle(fontSize: 13)),
                       Text(
-                        '${_currentRegionWeather!.areaName}の週末天気: ${_currentRegionWeather!.dailyForecasts.map((d) => "${d.weatherIcon}${d.tempLabel.isNotEmpty ? ' ${d.tempLabel}' : ''}").join(" ｜ ")}',
+                        _isEnglishMode
+                            ? '$_activeAreaLabel Weather: ${_currentRegionWeather!.dailyForecasts.map((d) => "${d.weatherIcon}${d.tempLabel.isNotEmpty ? ' ${d.maxTemp != null && d.minTemp != null ? '${d.maxTemp!.round()}°C/${d.minTemp!.round()}°C' : ''}' : ''}").join(" | ")}'
+                            : '${_currentRegionWeather!.areaName}の週末天気: ${_currentRegionWeather!.dailyForecasts.map((d) => "${d.weatherIcon}${d.tempLabel.isNotEmpty ? ' ${d.tempLabel}' : ''}").join(" ｜ ")}',
                         style: const TextStyle(
                             fontSize: 11, fontWeight: FontWeight.bold),
                       ),
@@ -4394,9 +4783,13 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           style: const TextStyle(fontSize: 13),
                           decoration: InputDecoration(
-                            hintText: _anchorSpot != null
-                                ? '「${_anchorSpot!.title}」周辺で検索...'
-                                : 'この地図周辺で検索（例：ランチ、公園、カフェ）',
+                            hintText: _isEnglishMode
+                                ? (_anchorSpot != null
+                                    ? 'Search near ${_anchorSpot!.title}...'
+                                    : 'Search this area (ramen, shrine, park...)')
+                                : (_anchorSpot != null
+                                    ? '「${_anchorSpot!.title}」周辺で検索...'
+                                    : 'この地図周辺で検索（例：ランチ、公園、カフェ）'),
                             isDense: true,
                             contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 8),
@@ -4433,9 +4826,11 @@ class _HomeScreenState extends State<HomeScreen> {
                               height: 14,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Text('周辺検索',
-                              style: TextStyle(
-                                  fontSize: 12, fontWeight: FontWeight.bold)),
+                          : Text(
+                              _isEnglishMode ? 'Search' : '周辺検索',
+                              style: const TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.bold),
+                            ),
                     ),
                     const SizedBox(width: 6),
                     InkWell(
@@ -4477,9 +4872,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: SafeActionChip(
                           avatar: const Icon(Icons.close,
                               size: 15, color: Colors.red),
-                          label: const Text(
-                            'クリア（解除）',
-                            style: TextStyle(
+                          label: Text(
+                            _isEnglishMode ? 'Clear' : 'クリア（解除）',
+                            style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
                               color: Colors.red,
@@ -4497,7 +4892,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: SafeActionChip(
                         avatar: Icon(Icons.radar, size: 15, color: colorScheme.primary),
                         label: Text(
-                          '📏 範囲: ${_searchRadiusKm}km',
+                          _isEnglishMode
+                              ? '📏 Radius: ${_searchRadiusKm}km'
+                              : '📏 範囲: ${_searchRadiusKm}km',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -4515,10 +4912,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                       ),
                     ),
-                    ..._visibleCategories.map(
+                    ..._activeVisibleCategories.map(
                       (cat) => _buildMapGenreChip(
                         cat,
-                        '${cat.icon} 周辺の${cat.label}',
+                        _isEnglishMode
+                            ? '${cat.localizedIcon(isEnglish: true)} ${cat.localizedLabel(isEnglish: true)}'
+                            : '${cat.icon} 周辺の${cat.label}',
                       ),
                     ),
                   ],
@@ -4538,7 +4937,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       foregroundColor: colorScheme.primary,
                       elevation: 4,
                       onPressed: () => _fetchCurrentLocation(moveMap: true),
-                      tooltip: '現在地に移動',
+                      tooltip: _isEnglishMode ? 'My location' : '現在地に移動',
                       child: _isLocating
                           ? const SizedBox(
                               width: 18,
@@ -4590,7 +4989,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                     size: 14, color: Colors.teal),
                                 const SizedBox(width: 4),
                                 Text(
-                                  'スポット一覧（${spots.length}件）',
+                                  _isEnglishMode
+                                      ? 'Spots (${spots.length})'
+                                      : 'スポット一覧（${spots.length}件）',
                                   style: const TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.bold),
@@ -4601,7 +5002,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           const Spacer(),
                           if (_isMapListExpanded && spots.length > 1) ...[
                             IconButton(
-                              tooltip: '左へスクロール',
+                              tooltip: _isEnglishMode ? 'Scroll left' : '左へスクロール',
                               visualDensity: VisualDensity.compact,
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(
@@ -4610,7 +5011,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               onPressed: () => _scrollMapSpotListBy(-295.0),
                             ),
                             IconButton(
-                              tooltip: '右へスクロール',
+                              tooltip: _isEnglishMode ? 'Scroll right' : '右へスクロール',
                               visualDensity: VisualDensity.compact,
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(
@@ -4645,7 +5046,13 @@ class _HomeScreenState extends State<HomeScreen> {
                                     color: colorScheme.primary,
                                   ),
                                   Text(
-                                    _isMapListExpanded ? 'リストを隠す' : 'リストを表示',
+                                    _isEnglishMode
+                                        ? (_isMapListExpanded
+                                            ? 'Hide list'
+                                            : 'Show list')
+                                        : (_isMapListExpanded
+                                            ? 'リストを隠す'
+                                            : 'リストを表示'),
                                     style: TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
@@ -4736,7 +5143,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       border: Border.all(color: Colors.amber.shade300),
                     ),
                     child: Text(
-                      '📍 「${_anchorSpot!.title}」から約${LocationService.calculateDistanceKm(startLat: _anchorSpot!.latitude, startLng: _anchorSpot!.longitude, endLat: spot.latitude, endLng: spot.longitude).toStringAsFixed(1)}km',
+                      _isEnglishMode
+                          ? '📍 ~${LocationService.calculateDistanceKm(startLat: _anchorSpot!.latitude, startLng: _anchorSpot!.longitude, endLat: spot.latitude, endLng: spot.longitude).toStringAsFixed(1)} km from "${_anchorSpot!.title}"'
+                          : '📍 「${_anchorSpot!.title}」から約${LocationService.calculateDistanceKm(startLat: _anchorSpot!.latitude, startLng: _anchorSpot!.longitude, endLat: spot.latitude, endLng: spot.longitude).toStringAsFixed(1)}km',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -4767,27 +5176,30 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '🚗 ${spot.driveTimeLabel} ｜ ${spot.sourceBadgeIcon} ${spot.sourceBadgeLabel} ｜ 📍 ${spot.address}',
+                            _isEnglishMode
+                                ? '${spot.distanceKm < 2.0 ? "🚶" : "🚃"} ${spot.transitOrWalkLabel} ｜ 📍 ${spot.address}'
+                                : '🚗 ${spot.driveTimeLabel} ｜ ${spot.sourceBadgeIcon} ${spot.sourceBadgeLabel} ｜ 📍 ${spot.address}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 11),
                           ),
-                          Text(
-                            '🅿️ ${spot.parkingInfo}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: colorScheme.primary,
+                          if (!_isEnglishMode)
+                            Text(
+                              '🅿️ ${spot.parkingInfo}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: colorScheme.primary,
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
-                      tooltip: '行きたい！に追加',
+                      tooltip: _isEnglishMode ? 'Save spot' : '行きたい！に追加',
                       onPressed: () => _toggleFavorite(spot),
                       icon: Icon(
                         spot.isFavorite ? Icons.favorite : Icons.favorite_border,
@@ -4810,8 +5222,10 @@ class _HomeScreenState extends State<HomeScreen> {
                           minimumSize: const Size(0, 30),
                           visualDensity: VisualDensity.compact,
                         ),
-                        child: const Text('詳細を見る',
-                            style: TextStyle(fontSize: 11)),
+                        child: Text(
+                          _isEnglishMode ? 'Details' : '詳細を見る',
+                          style: const TextStyle(fontSize: 11),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -4823,8 +5237,10 @@ class _HomeScreenState extends State<HomeScreen> {
                           minimumSize: const Size(0, 30),
                           visualDensity: VisualDensity.compact,
                         ),
-                        child: const Text('ナビ開始',
-                            style: TextStyle(fontSize: 11)),
+                        child: Text(
+                          _isEnglishMode ? 'Directions' : 'ナビ開始',
+                          style: const TextStyle(fontSize: 11),
+                        ),
                       ),
                     ),
                   ],
@@ -4906,17 +5322,22 @@ class _HomeScreenState extends State<HomeScreen> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       SafeChip(
-                        avatar: Text(spot.category.icon),
-                        label: Text(spot.category.label),
+                        avatar: Text(
+                            spot.category.localizedIcon(isEnglish: _isEnglishMode)),
+                        label: Text(spot.category
+                            .localizedLabel(isEnglish: _isEnglishMode)),
                       ),
                       SafeChip(
                         avatar: Text(spot.sourceBadgeIcon),
-                        label: Text(spot.sourceBadgeLabel),
+                        label: Text(spot.localizedSourceBadgeLabel(
+                            isEnglish: _isEnglishMode)),
                         backgroundColor: _getSourceBadgeColor(spot)
                             .withValues(alpha: 0.12),
                       ),
                       Text(
-                        '🚗 ${spot.driveTimeLabel}（約${spot.distanceKm.toStringAsFixed(0)}km）',
+                        _isEnglishMode
+                            ? '${spot.distanceKm < 2.0 ? "🚶" : "🚃"} ${spot.transitOrWalkLabel} (${spot.distanceKm.toStringAsFixed(1)}km)'
+                            : '🚗 ${spot.driveTimeLabel}（約${spot.distanceKm.toStringAsFixed(0)}km）',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           color: colorScheme.primary,
@@ -4939,7 +5360,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     runSpacing: 6,
                     children: spot.tags
                         .map((t) => SafeChip(
-                              label: Text('${t.icon} ${t.label}'),
+                              label: Text(
+                                  '${t.icon} ${t.localizedLabel(isEnglish: _isEnglishMode)}'),
                               visualDensity: VisualDensity.compact,
                             ))
                         .toList(),
@@ -4948,29 +5370,37 @@ class _HomeScreenState extends State<HomeScreen> {
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.location_on_outlined),
-                    title: const Text('開催場所・住所',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    title: Text(
+                      _isEnglishMode ? 'Address' : '開催場所・住所',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     subtitle: Text(spot.address),
                   ),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.calendar_today_outlined),
-                    title: const Text('開催日程・営業時間',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    title: Text(
+                      _isEnglishMode ? 'Hours' : '開催日程・営業時間',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     subtitle: Text(spot.scheduleText),
                   ),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.local_parking),
-                    title: const Text('駐車場・アクセス情報',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Text(spot.parkingInfo),
-                  ),
+                  if (!_isEnglishMode)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.local_parking),
+                      title: Text(
+                    _isEnglishMode ? 'Parking & Access' : '駐車場・アクセス情報',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Text(spot.parkingInfo),
+                    ),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.source_outlined),
-                    title: const Text('情報ソース・提供元',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    title: Text(
+                      _isEnglishMode ? 'Source' : '情報ソース・提供元',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     subtitle: Text(
                       '${spot.sourceBadgeIcon} ${spot.sourceInfo}',
                       style: const TextStyle(
@@ -4980,10 +5410,16 @@ class _HomeScreenState extends State<HomeScreen> {
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.language),
-                    title: const Text('公式・元記事リンク',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    title: Text(
+                      _isEnglishMode ? 'Official Website' : '公式・元記事リンク',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     subtitle: Text(
-                      spot.url.isNotEmpty ? spot.url : 'タップしてWebで最新情報を確認',
+                      spot.url.isNotEmpty
+                          ? spot.url
+                          : (_isEnglishMode
+                              ? 'Tap to search on Google'
+                              : 'タップしてWebで最新情報を確認'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -4994,9 +5430,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     onTap: () => _launchWebUrl(spot.officialWebUrl),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
-                    '✨ おすすめポイント',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  Text(
+                    _isEnglishMode ? '✨ Highlights' : '✨ おすすめポイント',
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
                   ...spot.recommendPoints.map((p) => Padding(
@@ -5037,7 +5474,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                 const Text('💬 ',
                                     style: TextStyle(fontSize: 16)),
                                 Text(
-                                  'Googleマップのレビュー・評価',
+                                  _isEnglishMode
+                                      ? 'Google Maps Reviews'
+                                      : 'Googleマップのレビュー・評価',
                                   style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.bold,
@@ -5055,7 +5494,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Text(
-                                  spot.googleRatingBadgeText,
+                                  spot.localizedGoogleRatingBadgeText(
+                                      isEnglish: _isEnglishMode),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
@@ -5083,7 +5523,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         ] else ...[
                           const SizedBox(height: 6),
                           Text(
-                            'Googleマップで実際の来場者クチコミ・写真を確認できます。',
+                            _isEnglishMode
+                                ? 'Check live reviews & photos on Google Maps.'
+                                : 'Googleマップで実際の来場者クチコミ・写真を確認できます。',
                             style: TextStyle(
                               fontSize: 12.5,
                               color: Colors.blueGrey.shade800,
@@ -5097,9 +5539,11 @@ class _HomeScreenState extends State<HomeScreen> {
                             onPressed: () => _launchGoogleMaps(spot),
                             icon: const Icon(Icons.rate_review_outlined,
                                 size: 16),
-                            label: const Text(
-                              'Googleマップでクチコミ・写真をすべて見る',
-                              style: TextStyle(
+                            label: Text(
+                              _isEnglishMode
+                                  ? 'View all reviews & photos on Google Maps'
+                                  : 'Googleマップでクチコミ・写真をすべて見る',
+                              style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -5114,6 +5558,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   if (spot.isVisited) ...[
                     VisitedMemoryBox(
                       spot: spot,
+                      isEnglish: _isEnglishMode,
                       onEditTap: () {
                         Navigator.of(sheetContext).pop();
                         _showQuickVisitedDialog(this.context, spot);
@@ -5134,14 +5579,21 @@ class _HomeScreenState extends State<HomeScreen> {
                         (SpotCategory.indoor, '🏛️ 近くの屋内スポット'),
                         (SpotCategory.smallPark, '🌳 近くの小さな公園'),
                       ];
-                      final stopoverOptions = isDiningSpot
-                          ? activityOptions
-                          : [
-                              (SpotCategory.dining, '🍽️ 近くの食事処・ランチ'),
-                              ...activityOptions.where(
-                                (opt) => opt.$1 != spot.category,
-                              ),
-                            ];
+                      final stopoverOptions = _isEnglishMode
+                          ? const [
+                              (SpotCategory.dining, '🍜 Nearby Food & Ramen'),
+                              (SpotCategory.shopping, '🛍️ Shopping & Anime'),
+                              (SpotCategory.sightseeing, '⛩️ Shrines & Temples'),
+                              (SpotCategory.indoor, '🏛️ Indoor & Museums'),
+                            ]
+                          : (isDiningSpot
+                              ? activityOptions
+                              : [
+                                  (SpotCategory.dining, '🍽️ 近くの食事処・ランチ'),
+                                  ...activityOptions.where(
+                                    (opt) => opt.$1 != spot.category,
+                                  ),
+                                ]);
 
                       return Container(
                         padding: const EdgeInsets.all(12),
@@ -5154,9 +5606,11 @@ class _HomeScreenState extends State<HomeScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              isDiningSpot
-                                  ? '🗺️ 食後に寄れる！この周辺の観光地・公園・屋内スポット'
-                                  : '🗺️ 前後に寄れる！この周辺の食事処・立ち寄りスポット',
+                              _isEnglishMode
+                                  ? '🗺️ Explore Nearby Spots'
+                                  : (isDiningSpot
+                                      ? '🗺️ 食後に寄れる！この周辺の観光地・公園・屋内スポット'
+                                      : '🗺️ 前後に寄れる！この周辺の食事処・立ち寄りスポット'),
                               style: const TextStyle(
                                   fontWeight: FontWeight.bold, fontSize: 13),
                             ),
@@ -5211,10 +5665,12 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                             ),
                             const SizedBox(width: 6),
-                            const Expanded(
+                            Expanded(
                               child: Text(
-                                '周辺の宿・割引体験・最新イベントを調べる',
-                                style: TextStyle(
+                                _isEnglishMode
+                                    ? 'Tours, Hotels & eSIM for Your Trip'
+                                    : '周辺の宿・割引体験・最新イベントを調べる',
+                                style: const TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 13,
                                 ),
@@ -5226,50 +5682,120 @@ class _HomeScreenState extends State<HomeScreen> {
                         Wrap(
                           spacing: 6,
                           runSpacing: 6,
-                          children: [
-                            SafeActionChip(
-                              label: const Text('🏨 じゃらんで周辺の宿・温泉 (PR)',
-                                  style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600)),
-                              backgroundColor: Colors.orange.shade50,
-                              onPressed: () => _launchWebUrl(
-                                AffiliateLinkBuilder.buildJalanUrl(
-                                    '${spot.address} ${spot.title}'),
-                              ),
-                            ),
-                            SafeActionChip(
-                              label: const Text('🎟️ アソビュー！で割引体験 (PR)',
-                                  style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600)),
-                              backgroundColor: Colors.teal.shade50,
-                              onPressed: () => _launchWebUrl(
-                                AffiliateLinkBuilder.buildAsoviewUrl(
-                                    spot.title),
-                              ),
-                            ),
-                            SafeActionChip(
-                              label: const Text('🛎️ 楽天トラベル (PR)',
-                                  style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600)),
-                              backgroundColor: Colors.red.shade50,
-                              onPressed: () => _launchWebUrl(
-                                AffiliateLinkBuilder.buildRakutenTravelUrl(
-                                    '${spot.address} ${spot.title}'),
-                              ),
-                            ),
-                            SafeActionChip(
-                              label: const Text('🔍 Googleで最新情報・イベント検索',
-                                  style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold)),
-                              backgroundColor: Colors.blue.shade50,
-                              onPressed: () =>
-                                  _launchWebUrl(spot.googleSearchUrl),
-                            ),
-                          ],
+                          children: _isEnglishMode
+                              ? [
+                                  SafeActionChip(
+                                    label: const Text(
+                                      '🎟️ Klook Tours & Tickets (PR)',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    backgroundColor: Colors.teal.shade50,
+                                    onPressed: () => _launchWebUrl(
+                                      AffiliateLinkBuilder.buildKlookUrl(
+                                          '${spot.title} Japan'),
+                                    ),
+                                  ),
+                                  SafeActionChip(
+                                    label: const Text(
+                                      '🏨 Booking.com Hotels (PR)',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    backgroundColor: Colors.orange.shade50,
+                                    onPressed: () => _launchWebUrl(
+                                      AffiliateLinkBuilder.buildBookingUrl(
+                                          '${spot.address} ${spot.title}'),
+                                    ),
+                                  ),
+                                  SafeActionChip(
+                                    label: const Text(
+                                      '🛎️ Agoda Deals (PR)',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    backgroundColor: Colors.red.shade50,
+                                    onPressed: () => _launchWebUrl(
+                                      AffiliateLinkBuilder.buildAgodaUrl(
+                                          '${spot.address} ${spot.title}'),
+                                    ),
+                                  ),
+                                  SafeActionChip(
+                                    label: const Text(
+                                      '📶 Japan eSIM (PR)',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    backgroundColor: Colors.indigo.shade50,
+                                    onPressed: () => _launchWebUrl(
+                                      AffiliateLinkBuilder.buildJapanEsimUrl(),
+                                    ),
+                                  ),
+                                  SafeActionChip(
+                                    label: const Text(
+                                      '🔍 Search on Google',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    backgroundColor: Colors.blue.shade50,
+                                    onPressed: () =>
+                                        _launchWebUrl(spot.googleSearchUrl),
+                                  ),
+                                ]
+                              : [
+                                  SafeActionChip(
+                                    label: const Text('🏨 じゃらんで周辺の宿・温泉 (PR)',
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600)),
+                                    backgroundColor: Colors.orange.shade50,
+                                    onPressed: () => _launchWebUrl(
+                                      AffiliateLinkBuilder.buildJalanUrl(
+                                          '${spot.address} ${spot.title}'),
+                                    ),
+                                  ),
+                                  SafeActionChip(
+                                    label: const Text('🎟️ アソビュー！で割引体験 (PR)',
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600)),
+                                    backgroundColor: Colors.teal.shade50,
+                                    onPressed: () => _launchWebUrl(
+                                      AffiliateLinkBuilder.buildAsoviewUrl(
+                                          spot.title),
+                                    ),
+                                  ),
+                                  SafeActionChip(
+                                    label: const Text('🛎️ 楽天トラベル (PR)',
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600)),
+                                    backgroundColor: Colors.red.shade50,
+                                    onPressed: () => _launchWebUrl(
+                                      AffiliateLinkBuilder.buildRakutenTravelUrl(
+                                          '${spot.address} ${spot.title}'),
+                                    ),
+                                  ),
+                                  SafeActionChip(
+                                    label: const Text('🔍 Googleで最新情報・イベント検索',
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold)),
+                                    backgroundColor: Colors.blue.shade50,
+                                    onPressed: () =>
+                                        _launchWebUrl(spot.googleSearchUrl),
+                                  ),
+                                ],
                         ),
                       ],
                     ),
@@ -5282,8 +5808,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       icon: const Icon(Icons.open_in_new, size: 18),
                       label: Text(
                         spot.url.isNotEmpty
-                            ? '🌐 ${spot.sourceBadgeLabel}の公式ページを開く'
-                            : '🔍 Googleで公式情報を検索',
+                            ? (_isEnglishMode
+                                ? '🌐 Open Official Page'
+                                : '🌐 ${spot.sourceBadgeLabel}の公式ページを開く')
+                            : (_isEnglishMode
+                                ? '🔍 Search Official Info on Google'
+                                : '🔍 Googleで公式情報を検索'),
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                     ),
@@ -5295,9 +5825,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       SafeActionChip(
                         avatar: const Text('🚗'),
-                        label: const Text('1日ドライブしおり作成',
-                            style: TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.bold)),
+                        label: Text(
+                          _isEnglishMode ? 'Create 1-Day Plan' : '1日ドライブしおり作成',
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.bold),
+                        ),
                         backgroundColor: Colors.orange.shade50,
                         onPressed: () {
                           Navigator.of(sheetContext).pop();
@@ -5305,10 +5837,14 @@ class _HomeScreenState extends State<HomeScreen> {
                         },
                       ),
                       SafeActionChip(
-                        avatar: const Text('🌲'),
-                        label: const Text('TimeTree・カレンダー連携',
-                            style: TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.bold)),
+                        avatar: Text(_isEnglishMode ? '📅' : '🌲'),
+                        label: Text(
+                          _isEnglishMode
+                              ? 'Add to Calendar'
+                              : 'TimeTree・カレンダー連携',
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.bold),
+                        ),
                         backgroundColor: Colors.teal.shade50,
                         onPressed: () {
                           Navigator.of(sheetContext).pop();
@@ -5319,7 +5855,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       SafeActionChip(
                         avatar: const Text('💮'),
                         label: Text(
-                          spot.isVisited ? '行ったよスタンプ編集' : '行ったよ！スタンプ',
+                          _isEnglishMode
+                              ? (spot.isVisited ? 'Edit Visit' : 'Visited Stamp')
+                              : (spot.isVisited ? '行ったよスタンプ編集' : '行ったよ！スタンプ'),
                           style: const TextStyle(
                               fontSize: 12, fontWeight: FontWeight.bold),
                         ),
@@ -5339,8 +5877,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         _jumpToMapAndSearchNearby(spot, null);
                       },
                       icon: const Icon(Icons.map_outlined),
-                      label: const Text('🗺️ アプリ内のドライブ地図で位置を見る',
-                          style: TextStyle(fontWeight: FontWeight.bold)),
+                      label: Text(
+                        _isEnglishMode
+                            ? '🗺️ View on Map'
+                            : '🗺️ アプリ内のドライブ地図で位置を見る',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -5359,7 +5901,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             color: Colors.pink,
                           ),
                           label: Text(
-                            spot.isFavorite ? '共有ボード登録中' : '行きたい！に追加',
+                            _isEnglishMode
+                                ? (spot.isFavorite ? 'Saved' : 'Save')
+                                : (spot.isFavorite ? '共有ボード登録中' : '行きたい！に追加'),
                           ),
                         ),
                       ),
@@ -5371,7 +5915,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             _launchGoogleMaps(spot);
                           },
                           icon: const Icon(Icons.navigation),
-                          label: const Text('ナビ開始'),
+                          label: Text(_isEnglishMode ? 'Directions' : 'ナビ開始'),
                         ),
                       ),
                     ],
@@ -5402,7 +5946,13 @@ class _HomeScreenState extends State<HomeScreen> {
               if (name.isEmpty) return;
               if (_packingList.containsKey(name)) {
                 ScaffoldMessenger.of(this.context).showSnackBar(
-                  SnackBar(content: Text('「$name」はすでにリストにあります')),
+                  SnackBar(
+                    content: Text(
+                      _isEnglishMode
+                          ? '"$name" is already on your list.'
+                          : '「$name」はすでにリストにあります',
+                    ),
+                  ),
                 );
                 return;
               }
@@ -5429,7 +5979,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         const Text('🎒 ', style: TextStyle(fontSize: 22)),
                         Expanded(
                           child: Text(
-                            'ドライブ持ち物チェック ($checkedCount/${_packingList.length})',
+                            _isEnglishMode
+                                ? 'Travel Packing Checklist ($checkedCount/${_packingList.length})'
+                                : 'ドライブ持ち物チェック ($checkedCount/${_packingList.length})',
                             style: const TextStyle(
                                 fontSize: 17, fontWeight: FontWeight.bold),
                           ),
@@ -5437,9 +5989,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    const Text(
-                      '週末のお出かけ前に車に積んだかチェックしましょう！（※ PR：Amazonリンクを含みます）',
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    Text(
+                      _isEnglishMode
+                          ? 'Check off your Japan travel essentials before you head out!'
+                          : '週末のお出かけ前に車に積んだかチェックしましょう！（※ PR：Amazonリンクを含みます）',
+                      style: const TextStyle(fontSize: 12, color: Colors.grey),
                     ),
                     const SizedBox(height: 12),
                     Row(
@@ -5449,12 +6003,14 @@ class _HomeScreenState extends State<HomeScreen> {
                             controller: addCtrl,
                             textInputAction: TextInputAction.done,
                             onSubmitted: (_) => addPackingItem(),
-                            decoration: const InputDecoration(
-                              hintText: '例：常備薬、ベビーカー、カメラ...',
+                            decoration: InputDecoration(
+                              hintText: _isEnglishMode
+                                  ? 'e.g. Passport, Power bank, Umbrella...'
+                                  : '例：常備薬、ベビーカー、カメラ...',
                               isDense: true,
-                              contentPadding: EdgeInsets.symmetric(
+                              contentPadding: const EdgeInsets.symmetric(
                                   horizontal: 12, vertical: 10),
-                              border: OutlineInputBorder(),
+                              border: const OutlineInputBorder(),
                             ),
                           ),
                         ),
@@ -5462,25 +6018,29 @@ class _HomeScreenState extends State<HomeScreen> {
                         FilledButton.icon(
                           onPressed: addPackingItem,
                           icon: const Icon(Icons.add, size: 18),
-                          label: const Text('追加'),
+                          label: Text(_isEnglishMode ? 'Add' : '追加'),
                         ),
                       ],
                     ),
                     const Divider(height: 20),
                     if (_packingList.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 16),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
                         child: Center(
                           child: Text(
-                            '持ち物がありません。上の入力欄から追加してください。',
-                            style: TextStyle(fontSize: 13, color: Colors.grey),
+                            _isEnglishMode
+                                ? 'No items yet. Add one using the field above.'
+                                : '持ち物がありません。上の入力欄から追加してください。',
+                            style: const TextStyle(
+                                fontSize: 13, color: Colors.grey),
                           ),
                         ),
                       )
                     else
                       ..._packingList.keys.map((item) {
                         final isChecked = _packingList[item] ?? false;
-                        final amazonKeyword = item.split('（').first;
+                        final displayItem = _localizedPackingItem(item);
+                        final amazonKeyword = displayItem.split('（').first;
                         return Row(
                           children: [
                             Expanded(
@@ -5490,7 +6050,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 controlAffinity:
                                     ListTileControlAffinity.leading,
                                 title: Text(
-                                  item,
+                                  displayItem,
                                   style: TextStyle(
                                     fontSize: 13.5,
                                     decoration: isChecked
@@ -5531,7 +6091,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                             ),
                             IconButton(
-                              tooltip: '項目を削除',
+                              tooltip: _isEnglishMode ? 'Remove item' : '項目を削除',
                               visualDensity: VisualDensity.compact,
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(
@@ -5552,7 +6112,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       width: double.infinity,
                       child: FilledButton(
                         onPressed: () => Navigator.of(sheetContext).pop(),
-                        child: const Text('チェック完了して閉じる'),
+                        child: Text(_isEnglishMode ? 'Done' : 'チェック完了して閉じる'),
                       ),
                     ),
                   ],
@@ -5572,7 +6132,9 @@ class _HomeScreenState extends State<HomeScreen> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('🚗 出発エリアの設定'),
+          title: Text(
+            _isEnglishMode ? '📍 Set Starting Area' : '🚗 出発エリアの設定',
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -5583,20 +6145,30 @@ class _HomeScreenState extends State<HomeScreen> {
                   await _fetchCurrentLocation(moveMap: true);
                 },
                 icon: const Icon(Icons.my_location, size: 18),
-                label: const Text('📍 現在地（GPS）を自動取得して設定'),
+                label: Text(
+                  _isEnglishMode
+                      ? '📍 Use Current Location (GPS)'
+                      : '📍 現在地（GPS）を自動取得して設定',
+                ),
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(double.infinity, 42),
                 ),
               ),
               const SizedBox(height: 14),
-              const Text('または手動でエリアを入力:', style: TextStyle(fontSize: 12)),
+              Text(
+                _isEnglishMode ? 'Or enter area manually:' : 'または手動でエリアを入力:',
+                style: const TextStyle(fontSize: 12),
+              ),
               const SizedBox(height: 6),
               TextField(
                 controller: controller,
-                decoration: const InputDecoration(
-                  labelText: '出発地（市区町村や駅名）',
-                  hintText: '例: 渋谷区 / 横浜駅 / 大阪市',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText:
+                      _isEnglishMode ? 'Starting Area (city / station)' : '出発地（市区町村や駅名）',
+                  hintText: _isEnglishMode
+                      ? 'e.g. Shibuya / Kyoto Station / Osaka'
+                      : '例: 渋谷区 / 横浜駅 / 大阪市',
+                  border: const OutlineInputBorder(),
                 ),
               ),
             ],
@@ -5604,7 +6176,7 @@ class _HomeScreenState extends State<HomeScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('キャンセル'),
+              child: Text(_isEnglishMode ? 'Cancel' : 'キャンセル'),
             ),
             FilledButton(
               onPressed: () {
@@ -5614,7 +6186,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 }
                 Navigator.of(dialogContext).pop();
               },
-              child: const Text('変更する'),
+              child: Text(_isEnglishMode ? 'Save' : '変更する'),
             ),
           ],
         );

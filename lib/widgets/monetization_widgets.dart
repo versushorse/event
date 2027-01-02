@@ -19,11 +19,13 @@ bool _isAdMobSupportedPlatform() {
 class AdBannerBar extends StatefulWidget {
   final VoidCallback onOpenPremium;
   final ValueChanged<String> onOpenAffiliateUrl;
+  final bool isEnglish;
 
   const AdBannerBar({
     super.key,
     required this.onOpenPremium,
     required this.onOpenAffiliateUrl,
+    this.isEnglish = false,
   });
 
   @override
@@ -129,27 +131,33 @@ class _AdBannerBarState extends State<AdBannerBar> {
           Expanded(
             child: InkWell(
               onTap: () => widget.onOpenAffiliateUrl(
-                AffiliateLinkBuilder.buildAsoviewUrl('家族 レジャー 割引'),
+                widget.isEnglish
+                    ? AffiliateLinkBuilder.buildKlookUrl('Japan')
+                    : AffiliateLinkBuilder.buildAsoviewUrl('家族 レジャー 割引'),
               ),
-              child: const Column(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    '🎟️ アソビュー！週末レジャー・温泉の前売り最大50%OFF',
+                    widget.isEnglish
+                        ? '🎟️ Klook: Save on Japan Attractions, Shinkansen & Tours'
+                        : '🎟️ アソビュー！週末レジャー・温泉の前売り最大50%OFF',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: Color(0xFF00695C),
                     ),
                   ),
                   Text(
-                    'お出かけチケット・宿の割引情報をチェック',
+                    widget.isEnglish
+                        ? 'Skip-the-line tickets & Japan travel deals (PR)'
+                        : 'お出かけチケット・宿の割引情報をチェック',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 10, color: Colors.black54),
+                    style: const TextStyle(fontSize: 10, color: Colors.black54),
                   ),
                 ],
               ),
@@ -164,9 +172,9 @@ class _AdBannerBarState extends State<AdBannerBar> {
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              child: const Text(
-                '広告非表示',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+              child: Text(
+                widget.isEnglish ? 'Hide Ads' : '広告非表示',
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
               ),
             ),
           ],
@@ -182,6 +190,7 @@ class InFeedNativeAdCard extends StatelessWidget {
   final String regionLabel;
   final ValueChanged<String> onOpenAffiliateUrl;
   final VoidCallback onOpenPremium;
+  final bool isEnglish;
 
   const InFeedNativeAdCard({
     super.key,
@@ -189,21 +198,49 @@ class InFeedNativeAdCard extends StatelessWidget {
     required this.regionLabel,
     required this.onOpenAffiliateUrl,
     required this.onOpenPremium,
+    this.isEnglish = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isFirstVariant = slotIndex.isEven;
-    final title = isFirstVariant
-        ? '🏨 【$regionLabel】子連れ歓迎の温泉宿・日帰りプランを探す'
-        : '🎟️ 【アソビュー！】近くの遊園地・水族館・体験をお得に予約';
-    final subtitle = isFirstVariant
-        ? 'じゃらんnetのファミリープラン＆クチコミ人気宿をまとめてチェック！'
-        : 'スマホで事前チケット購入なら当日の窓口行列も回避できてスマート。';
-    final ctaLabel = isFirstVariant ? 'じゃらんで見る (PR)' : 'アソビューで見る (PR)';
-    final targetUrl = isFirstVariant
-        ? AffiliateLinkBuilder.buildJalanUrl('$regionLabel 家族 温泉')
-        : AffiliateLinkBuilder.buildAsoviewUrl('$regionLabel 子ども 体験');
+    final String title;
+    final String subtitle;
+    final String ctaLabel;
+    final String targetUrl;
+    if (isEnglish) {
+      final variant = slotIndex % 3;
+      if (variant == 0) {
+        title = '🎟️ [Klook] Book $regionLabel Tours & Tickets';
+        subtitle =
+            'Skip the ticket line for top attractions, Shinkansen passes, and day trips in Japan.';
+        ctaLabel = 'Explore Klook (PR)';
+        targetUrl = AffiliateLinkBuilder.buildKlookUrl('$regionLabel Japan');
+      } else if (variant == 1) {
+        title = '🏨 [$regionLabel] Top-Rated Hotels & Ryokans';
+        subtitle =
+            'Compare real guest reviews and flexible cancellation stays on Booking.com.';
+        ctaLabel = 'Check Booking.com (PR)';
+        targetUrl = AffiliateLinkBuilder.buildBookingUrl('$regionLabel Japan');
+      } else {
+        title = '📶 Japan Travel eSIM — Instant High-Speed Data';
+        subtitle =
+            'Stay connected across Japan without pocket Wi-Fi pickup or roaming fees.';
+        ctaLabel = 'Get Japan eSIM (PR)';
+        targetUrl = AffiliateLinkBuilder.buildJapanEsimUrl();
+      }
+    } else {
+      final isFirstVariant = slotIndex.isEven;
+      title = isFirstVariant
+          ? '🏨 【$regionLabel】子連れ歓迎の温泉宿・日帰りプランを探す'
+          : '🎟️ 【アソビュー！】近くの遊園地・水族館・体験をお得に予約';
+      subtitle = isFirstVariant
+          ? 'じゃらんnetのファミリープラン＆クチコミ人気宿をまとめてチェック！'
+          : 'スマホで事前チケット購入なら当日の窓口行列も回避できてスマート。';
+      ctaLabel = isFirstVariant ? 'じゃらんで見る (PR)' : 'アソビューで見る (PR)';
+      targetUrl = isFirstVariant
+          ? AffiliateLinkBuilder.buildJalanUrl('$regionLabel 家族 温泉')
+          : AffiliateLinkBuilder.buildAsoviewUrl('$regionLabel 子ども 体験');
+    }
 
     return Card(
       margin: const EdgeInsets.only(bottom: 14),
@@ -227,9 +264,9 @@ class InFeedNativeAdCard extends StatelessWidget {
                     color: Colors.amber.shade800,
                     borderRadius: BorderRadius.circular(6),
                   ),
-                  child: const Text(
-                    'PR / スポンサー',
-                    style: TextStyle(
+                  child: Text(
+                    isEnglish ? 'PR / Sponsored' : 'PR / スポンサー',
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 10.5,
                       fontWeight: FontWeight.bold,
@@ -241,7 +278,7 @@ class InFeedNativeAdCard extends StatelessWidget {
                   InkWell(
                     onTap: onOpenPremium,
                     child: Text(
-                      'プレミアムで広告OFF 👑',
+                      isEnglish ? 'Hide Ads with Premium 👑' : 'プレミアムで広告OFF 👑',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -302,6 +339,7 @@ Future<void> showSearchQuotaExceededDialog(
   required VoidCallback onRewardCompleted,
   required VoidCallback onOpenPremium,
   bool isStandaloneRecovery = false,
+  bool isEnglish = false,
 }) async {
   Timer? timer;
   bool isDialogClosed = false;
@@ -403,14 +441,16 @@ Future<void> showSearchQuotaExceededDialog(
 
           final Widget bodyContent;
           if (isLoadingAd) {
-            bodyContent = const Column(
+            bodyContent = Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                CircularProgressIndicator(),
-                SizedBox(height: 14),
+                const CircularProgressIndicator(),
+                const SizedBox(height: 14),
                 Text(
-                  '🎬 動画広告を読み込み中...',
-                  style: TextStyle(
+                  isEnglish
+                      ? '🎬 Loading video ad...'
+                      : '🎬 動画広告を読み込み中...',
+                  style: const TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 14,
                   ),
@@ -424,16 +464,20 @@ Future<void> showSearchQuotaExceededDialog(
                 const CircularProgressIndicator(),
                 const SizedBox(height: 14),
                 Text(
-                  '🎬 動画広告を再生中... あと $countdown 秒',
+                  isEnglish
+                      ? '🎬 Playing video ad... ${countdown}s left'
+                      : '🎬 動画広告を再生中... あと $countdown 秒',
                   style: const TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 14,
                   ),
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  '（再生完了後に検索回数が回復します）',
-                  style: TextStyle(fontSize: 11.5, color: Colors.grey),
+                Text(
+                  isEnglish
+                      ? '(Search credits will be added when finished)'
+                      : '（再生完了後に検索回数が回復します）',
+                  style: const TextStyle(fontSize: 11.5, color: Colors.grey),
                 ),
               ],
             );
@@ -443,19 +487,23 @@ Future<void> showSearchQuotaExceededDialog(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  MonetizationService.enablePremiumSubscription
-                      ? 'フリープランでは1日${MonetizationService.freeDailySearchLimit}回までGoogle最新スポット＆AI検索をご利用いただけます。'
-                      : '1日${MonetizationService.freeDailySearchLimit}回までGoogle最新スポット検索をご利用いただけます。',
+                  isEnglish
+                      ? 'You can run up to ${MonetizationService.freeDailySearchLimit} live Google Places searches per day for free.'
+                      : (MonetizationService.enablePremiumSubscription
+                          ? 'フリープランでは1日${MonetizationService.freeDailySearchLimit}回までGoogle最新スポット＆AI検索をご利用いただけます。'
+                          : '1日${MonetizationService.freeDailySearchLimit}回までGoogle最新スポット検索をご利用いただけます。'),
                   style: const TextStyle(fontSize: 13, height: 1.45),
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  MonetizationService.enablePremiumSubscription
-                      ? '• 🎬 短い動画広告を見ると +${MonetizationService.rewardRecoveryAmount}回 すぐ回復！\n'
-                          '• 👑 ファミリープレミアムなら検索無制限＆広告なし'
-                      : (isStandaloneRecovery
-                          ? '• 🎬 短い動画広告を見ると、本日の検索回数が +${MonetizationService.rewardRecoveryAmount}回 追加されます（何度でも無料でご利用いただけます）'
-                          : '• 🎬 短い動画広告を見ると +${MonetizationService.rewardRecoveryAmount}回 回復し、そのまま検索を実行します（今回の検索で1回消費されます）'),
+                  isEnglish
+                      ? '• 🎬 Watch a short video ad to unlock +${MonetizationService.rewardRecoveryAmount} more searches right away.'
+                      : (MonetizationService.enablePremiumSubscription
+                          ? '• 🎬 短い動画広告を見ると +${MonetizationService.rewardRecoveryAmount}回 すぐ回復！\n'
+                              '• 👑 ファミリープレミアムなら検索無制限＆広告なし'
+                          : (isStandaloneRecovery
+                              ? '• 🎬 短い動画広告を見ると、本日の検索回数が +${MonetizationService.rewardRecoveryAmount}回 追加されます（何度でも無料でご利用いただけます）'
+                              : '• 🎬 短い動画広告を見ると +${MonetizationService.rewardRecoveryAmount}回 回復し、そのまま検索を実行します（今回の検索で1回消費されます）')),
                   style: const TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
@@ -471,7 +519,13 @@ Future<void> showSearchQuotaExceededDialog(
                 const Text('🔍 ', style: TextStyle(fontSize: 22)),
                 Expanded(
                   child: Text(
-                    isStandaloneRecovery ? '検索回数を回復する' : '本日の検索枠を使い切りました',
+                    isEnglish
+                        ? (isStandaloneRecovery
+                            ? 'Refill Search Credits'
+                            : 'Daily Search Limit Reached')
+                        : (isStandaloneRecovery
+                            ? '検索回数を回復する'
+                            : '本日の検索枠を使い切りました'),
                     style: const TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.bold,
@@ -486,7 +540,7 @@ Future<void> showSearchQuotaExceededDialog(
                 : [
                     TextButton(
                       onPressed: () => Navigator.of(dialogCtx).pop(),
-                      child: const Text('閉じる'),
+                      child: Text(isEnglish ? 'Close' : '閉じる'),
                     ),
                     if (MonetizationService.enablePremiumSubscription)
                       OutlinedButton.icon(
@@ -495,15 +549,17 @@ Future<void> showSearchQuotaExceededDialog(
                           onOpenPremium();
                         },
                         icon: const Icon(Icons.workspace_premium, size: 18),
-                        label: const Text('プレミアムを見る'),
+                        label: Text(isEnglish ? 'Premium' : 'プレミアムを見る'),
                       ),
                     FilledButton.icon(
                       onPressed: startRewardAd,
                       icon: const Icon(Icons.play_circle_outline, size: 18),
                       label: Text(
-                        isStandaloneRecovery
-                            ? '広告で+${MonetizationService.rewardRecoveryAmount}回回復'
-                            : '広告を見て+${MonetizationService.rewardRecoveryAmount}回回復＆検索',
+                        isEnglish
+                            ? 'Watch Ad (+${MonetizationService.rewardRecoveryAmount})'
+                            : (isStandaloneRecovery
+                                ? '広告で+${MonetizationService.rewardRecoveryAmount}回回復'
+                                : '広告を見て+${MonetizationService.rewardRecoveryAmount}回回復＆検索'),
                       ),
                     ),
                   ],
@@ -525,6 +581,7 @@ Future<void> showPremiumPlanSheet(
   required ValueChanged<bool> onTogglePremium,
   required VoidCallback onResetQuota,
   VoidCallback? onOpenPrivacyPolicy,
+  bool isEnglish = false,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
@@ -556,20 +613,26 @@ Future<void> showPremiumPlanSheet(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              MonetizationService.enablePremiumSubscription
-                                  ? 'ファミリープレミアムプラン'
-                                  : 'おでかけナビ ご案内',
+                              isEnglish
+                                  ? (MonetizationService.enablePremiumSubscription
+                                      ? 'Family Premium Plan'
+                                      : 'About Odekake Japan')
+                                  : (MonetizationService.enablePremiumSubscription
+                                      ? 'ファミリープレミアムプラン'
+                                      : 'おでかけナビ ご案内'),
                               style: const TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                             Text(
-                              MonetizationService.enablePremiumSubscription
-                                  ? (localPremium
-                                      ? '現在の状態: プレミアム会員（無制限・広告OFF）'
-                                      : '現在の状態: フリープラン（本日残り検索 $localRemaining回）')
-                                  : '全機能無料（本日の残り検索 $localRemaining回）',
+                              isEnglish
+                                  ? 'Free to use ($localRemaining searches left today)'
+                                  : (MonetizationService.enablePremiumSubscription
+                                      ? (localPremium
+                                          ? '現在の状態: プレミアム会員（無制限・広告OFF）'
+                                          : '現在の状態: フリープラン（本日残り検索 $localRemaining回）')
+                                      : '全機能無料（本日の残り検索 $localRemaining回）'),
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
@@ -596,23 +659,29 @@ Future<void> showPremiumPlanSheet(
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: Colors.teal.shade200),
                       ),
-                      child: const Column(
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '✨ すべての機能を完全無料でご利用いただけます',
-                            style: TextStyle(
+                            isEnglish
+                                ? '✨ All core features are completely free'
+                                : '✨ すべての機能を完全無料でご利用いただけます',
+                            style: const TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.bold,
                               color: Color(0xFF004D40),
                             ),
                           ),
-                          SizedBox(height: 8),
+                          const SizedBox(height: 8),
                           Text(
-                            '• お気に入り保存・思い出スタンプ・旅のしおりは無制限！\n'
-                            '• スポット検索は1日${MonetizationService.freeDailySearchLimit}回まで（使い切っても短い動画広告で何度でも+${MonetizationService.rewardRecoveryAmount}回回復します）\n'
-                            '• アプリ内広告およびPRリンクにより無料で運営しています',
-                            style: TextStyle(fontSize: 12.5, height: 1.5),
+                            isEnglish
+                                ? '• Unlimited Saved spots, Visited stamps & Trip Plans!\n'
+                                    '• Up to ${MonetizationService.freeDailySearchLimit} live searches per day (watch a short ad anytime to refill +${MonetizationService.rewardRecoveryAmount})\n'
+                                    '• Supported by in-app ads and affiliate links (PR)'
+                                : '• お気に入り保存・思い出スタンプ・旅のしおりは無制限！\n'
+                                    '• スポット検索は1日${MonetizationService.freeDailySearchLimit}回まで（使い切っても短い動画広告で何度でも+${MonetizationService.rewardRecoveryAmount}回回復します）\n'
+                                    '• アプリ内広告およびPRリンクにより無料で運営しています',
+                            style: const TextStyle(fontSize: 12.5, height: 1.5),
                           ),
                         ],
                       ),
@@ -772,9 +841,11 @@ Future<void> showPremiumPlanSheet(
                       child: TextButton.icon(
                         onPressed: onOpenPrivacyPolicy,
                         icon: const Icon(Icons.privacy_tip_outlined, size: 18),
-                        label: const Text(
-                          'プライバシーポリシー・免責事項・お問い合わせ',
-                          style: TextStyle(fontSize: 12.5),
+                        label: Text(
+                          isEnglish
+                              ? 'Privacy Policy, Terms & Contact'
+                              : 'プライバシーポリシー・免責事項・お問い合わせ',
+                          style: const TextStyle(fontSize: 12.5),
                         ),
                       ),
                     ),
@@ -784,7 +855,7 @@ Future<void> showPremiumPlanSheet(
                     width: double.infinity,
                     child: FilledButton(
                       onPressed: () => Navigator.of(sheetCtx).pop(),
-                      child: const Text('閉じる'),
+                      child: Text(isEnglish ? 'Close' : '閉じる'),
                     ),
                   ),
                 ],

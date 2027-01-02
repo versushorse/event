@@ -697,7 +697,49 @@ class CoupleSyncService {
 
   /// お気に入りをLINEやメールで共有するためのテキストを作成
   static String exportFavoritesShareText(
-      List<OutingSpot> favorites, String roomCode) {
+    List<OutingSpot> favorites,
+    String roomCode, {
+    bool isEnglish = false,
+  }) {
+    if (isEnglish) {
+      if (favorites.isEmpty) {
+        return '[Odekake Japan] No saved spots yet.${roomCode.isNotEmpty ? "\nSync Code: $roomCode" : ""}';
+      }
+      final buffer = StringBuffer();
+      buffer.writeln('❤️ Odekake Japan — Saved Spots');
+      if (roomCode.isNotEmpty) {
+        buffer.writeln('🔑 Sync Code: $roomCode\n');
+      } else {
+        buffer.writeln();
+      }
+      for (var i = 0; i < favorites.length; i++) {
+        final spot = favorites[i];
+        final pickLabel =
+            spot.pickedBy?.localizedLabel(isEnglish: true) ?? 'Want to Go!';
+        final visitedBadge = spot.isVisited ? ' 💮[Visited]' : '';
+        buffer.writeln('${i + 1}. ${spot.title}$visitedBadge');
+        buffer.writeln('   📍 ${spot.address}');
+        buffer.writeln('   ❤️ Status: $pickLabel');
+        if (spot.coupleNote.isNotEmpty) {
+          buffer.writeln('   💬 Note: ${spot.coupleNote}');
+        }
+        if (spot.isVisited && spot.visitedMemory.isNotEmpty) {
+          buffer.writeln(
+              '   💮 Memory (${spot.visitedDate} ★${spot.visitedRating}): ${spot.visitedMemory}');
+        }
+        if (spot.isVisited && spot.visitedPhotos.isNotEmpty) {
+          buffer.writeln('   📸 Photos: ${spot.visitedPhotos.length}');
+        }
+        buffer.writeln(
+            '   🗺️ Map: https://maps.google.com/?q=${spot.latitude},${spot.longitude}');
+        buffer.writeln();
+      }
+      buffer.writeln(roomCode.isNotEmpty
+          ? 'Enter Sync Code "$roomCode" in the Saved tab to sync across devices!'
+          : 'Save & share spots in the Saved tab of Odekake Japan!');
+      return buffer.toString();
+    }
+
     if (favorites.isEmpty) {
       return '【おでかけナビ】まだ行きたいスポットが登録されていません。${roomCode.isNotEmpty ? "\n合言葉: $roomCode" : ""}';
     }
@@ -739,13 +781,13 @@ class CoupleSyncService {
   }
 
   /// 最終同期日時のフォーマット文字列を取得
-  static Future<String> getLastSyncLabel() async {
+  static Future<String> getLastSyncLabel({bool isEnglish = false}) async {
     final prefs = await SharedPreferences.getInstance();
     final timeStr = prefs.getString(_prefLastSyncKey);
-    if (timeStr == null) return '未同期';
+    if (timeStr == null) return isEnglish ? 'Not synced' : '未同期';
 
     final dt = DateTime.tryParse(timeStr);
-    if (dt == null) return '未同期';
+    if (dt == null) return isEnglish ? 'Not synced' : '未同期';
 
     final hour = dt.hour.toString().padLeft(2, '0');
     final min = dt.minute.toString().padLeft(2, '0');

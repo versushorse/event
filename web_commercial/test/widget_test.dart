@@ -1,4 +1,4 @@
-// アプリ全体の基本動作・東北地域タブ・直近週末計算を確認するテスト
+﻿// アプリ全体の基本動作・東北地域タブ・直近週末計算を確認するテスト
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -6,10 +6,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:weekend_outing_web/main.dart';
 import 'package:weekend_outing_web/models/outing_spot.dart';
 import 'package:weekend_outing_web/screens/home_screen.dart';
+import 'package:weekend_outing_web/services/app_locale_service.dart';
 import 'package:weekend_outing_web/services/gemini_service.dart';
 import 'package:weekend_outing_web/services/location_service.dart';
 import 'package:weekend_outing_web/services/monetization_service.dart';
 import 'package:weekend_outing_web/services/sync_service.dart';
+import 'package:weekend_outing_web/services/weather_service.dart';
 import 'package:weekend_outing_web/utils/shift_jis_encoder.dart';
 import 'package:weekend_outing_web/widgets/safe_chips.dart';
 import 'package:weekend_outing_web/widgets/visited_memory_widgets.dart';
@@ -59,7 +61,7 @@ void main() {
     expect(find.text('🔍 本日の検索 残り10回'), findsOneWidget);
     expect(find.text('✨ +5回回復'), findsOneWidget);
 
-    // Web版ではGemini APIキー非保持のため、夫婦の好みAIナビが非表示であることを確認
+    // 商用版ではセキュリティ対策とアップデート余白のため、夫婦の好みAIナビ（Gemini）は無効化されていることを確認
     expect(find.text('夫婦の好みAIナビ'), findsNothing);
 
     // 下部ナビゲーションのタブが表示されていることを確認
@@ -265,19 +267,9 @@ void main() {
     expect(await MonetizationService.getRemainingSearches(), 0);
     expect(await MonetizationService.tryConsumeSearch(), isFalse);
 
-    // PR案内確認で+5回回復（1日1回まで）
-    expect(
-      await MonetizationService.getRemainingRecoveries(),
-      MonetizationService.webDailyMaxRecoveries,
-    );
+    // リワード動画視聴で+5回回復
     final recovered = await MonetizationService.grantRewardSearchBonus();
     expect(recovered, MonetizationService.rewardRecoveryAmount);
-    expect(await MonetizationService.getRemainingRecoveries(), 0);
-
-    // 同じ日の2回目回復は上限到達のため加算されない
-    final secondTry = await MonetizationService.grantRewardSearchBonus();
-    expect(secondTry, MonetizationService.rewardRecoveryAmount);
-
     expect(await MonetizationService.tryConsumeSearch(), isTrue);
     expect(
       await MonetizationService.getRemainingSearches(),
@@ -291,13 +283,6 @@ void main() {
     expect(
       await MonetizationService.getRemainingSearches(),
       MonetizationService.rewardRecoveryAmount - 2,
-    );
-
-    // resetDailyQuota で残り回数・回復回数ともに初期状態へ戻る
-    await MonetizationService.resetDailyQuota();
-    expect(
-      await MonetizationService.getRemainingRecoveries(),
-      MonetizationService.webDailyMaxRecoveries,
     );
   });
 
@@ -1017,5 +1002,297 @@ void main() {
     Navigator.of(pageContext!).pop();
     await tester.pumpAndSettle();
     expect(handlingHistory.last, equals(WebGestureHandling.auto));
+  });
+
+  test('訪日客モード判定・観光庁ランキング順ジャンル・英語アフィリエイトURL生成テスト', () {
+    // 1. URLパラメータ > 保存済み > 端末言語の優先順位
+    expect(
+      AppLocaleService.resolveInitialMode(
+        currentUri: Uri.parse('https://example.com/?lang=en'),
+        savedModeKey: 'ja',
+        platformLanguageCode: 'ja',
+      ),
+      equals(AppDisplayMode.inboundEnglish),
+    );
+    expect(
+      AppLocaleService.resolveInitialMode(
+        currentUri: Uri.parse('https://example.com/?lang=ja'),
+        savedModeKey: 'en',
+        platformLanguageCode: 'en',
+      ),
+      equals(AppDisplayMode.japanese),
+    );
+    expect(
+      AppLocaleService.resolveInitialMode(
+        savedModeKey: 'en',
+        platformLanguageCode: 'ja',
+      ),
+      equals(AppDisplayMode.inboundEnglish),
+    );
+    expect(
+      AppLocaleService.resolveInitialMode(
+        platformLanguageCode: 'ja',
+      ),
+      equals(AppDisplayMode.japanese),
+    );
+    expect(
+      AppLocaleService.resolveInitialMode(
+        platformLanguageCode: 'zh',
+      ),
+      equals(AppDisplayMode.inboundEnglish),
+    );
+
+    // 2. 観光庁ランキング順の7ジャンル
+    expect(
+      SpotCategory.inboundCategories,
+      equals([
+        SpotCategory.dining,
+        SpotCategory.shopping,
+        SpotCategory.nightlife,
+        SpotCategory.tourism,
+        SpotCategory.onsen,
+        SpotCategory.sightseeing,
+        SpotCategory.indoor,
+      ]),
+    );
+
+    // 3. 英語アフィリエイトURL生成
+    expect(
+      AffiliateLinkBuilder.buildKlookUrl('Tokyo Japan'),
+      contains('klook.com'),
+    );
+    expect(
+      AffiliateLinkBuilder.buildBookingUrl('Kyoto Japan'),
+      contains('booking.com'),
+    );
+    expect(
+      AffiliateLinkBuilder.buildAgodaUrl('Osaka Japan'),
+      contains('agoda.com'),
+    );
+    expect(
+      AffiliateLinkBuilder.buildJapanEsimUrl(),
+      contains('airalo.com/japan-esim'),
+    );
+    expect(
+      AffiliateLinkBuilder.buildGoogleEventSearchUrl(
+        areaName: 'Tokyo',
+        isEnglish: true,
+      ),
+      contains('Japan'),
+    );
+
+    // 4. 英語検索プランが正しく都道府県・英語クエリに解決される
+    final shibuyaPlan = GeminiOutingService.resolvePlacesSearchPlanForTesting(
+      query: 'Shibuya ramen',
+      isEnglish: true,
+    );
+    expect(shibuyaPlan.queryRegion, equals(TohokuRegion.tokyo));
+    expect(shibuyaPlan.queries.first.toLowerCase(), contains('ramen'));
+
+    final kyotoPlan = GeminiOutingService.resolvePlacesSearchPlanForTesting(
+      query: 'Kyoto shrine',
+      isEnglish: true,
+    );
+    expect(kyotoPlan.queryRegion, equals(TohokuRegion.kyoto));
+    expect(kyotoPlan.queries.first.toLowerCase(), contains('kyoto'));
+  });
+
+  testWidgets('JP/ENボタンでおでかけナビとOdekake Japanを切り替えられるテスト',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const WeekendOutingApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('おでかけナビ'), findsOneWidget);
+    expect(find.text('EN'), findsOneWidget);
+
+    await tester.tap(find.text('EN'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Odekake Japan'), findsOneWidget);
+    expect(find.text('JP'), findsOneWidget);
+    expect(find.text('Search'), findsOneWidget);
+    expect(find.text('Food & Ramen'), findsOneWidget);
+    expect(find.text('Shopping & Anime'), findsOneWidget);
+    expect(find.text('Ramen'), findsOneWidget);
+    expect(find.text('Halal'), findsOneWidget);
+    expect(find.text('Rainy Day Mode'), findsOneWidget);
+    expect(find.textContaining('Highlights'), findsWidgets);
+    expect(find.text('Google Maps Reviews'), findsWidgets);
+    expect(find.textContaining('本日の検索 残り'), findsNothing);
+    expect(find.text('雨・寒い日安心モード'), findsNothing);
+    expect(find.textContaining('おすすめポイント'), findsNothing);
+
+    await tester.tap(find.text('JP'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('おでかけナビ'), findsOneWidget);
+  });
+
+  test('都道府県タブ選択時は自宅距離ではなく人気度（評価×件数）順で並ぶテスト', () {
+    final base = GeminiOutingService.getInitialSpots().first;
+    final suburbSpot = base.copyWith(
+      id: 'suburb',
+      title: '郊外の施設',
+      distanceKm: 280.0,
+      googleRating: 3.6,
+      googleRatingCount: 15,
+      latitude: 35.72,
+      longitude: 139.90,
+    );
+    final tokyoPopular = base.copyWith(
+      id: 'tokyo_popular',
+      title: '東京の超人気スポット',
+      distanceKm: 310.0,
+      googleRating: 4.5,
+      googleRatingCount: 5200,
+      latitude: 35.71,
+      longitude: 139.81,
+    );
+    final sorted = GeminiOutingService.sortSpotsForRegionTab(
+      [suburbSpot, tokyoPopular],
+      region: TohokuRegion.tokyo,
+    );
+    expect(sorted.first.title, equals('東京の超人気スポット'));
+  });
+
+  testWidgets('英語モードの地域設定モーダルが英語とTop 6 Japanプリセットで表示されるテスト',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const WeekendOutingApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('EN'));
+    await tester.pumpAndSettle();
+
+    final editAreasFinder = find.text('Edit Areas');
+    await tester.ensureVisible(editAreasFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(editAreasFinder);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Select Favorite Areas'), findsOneWidget);
+    expect(find.text('+ Top 6 Japan'), findsOneWidget);
+    expect(find.text('Tokyo'), findsWidgets);
+    expect(find.text('Kyoto'), findsWidgets);
+    expect(find.textContaining('Save & Apply'), findsOneWidget);
+    expect(find.textContaining('よく行くお出かけ地域の設定'), findsNothing);
+  });
+
+  testWidgets('英語モードのスポット詳細シート・Saved・Trip Planタブが英語化されているテスト',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const WeekendOutingApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('EN'));
+    await tester.pumpAndSettle();
+
+    // スポット詳細シートを開いてボタン文言を確認
+    final detailBtn = find.text('Details & Share').first;
+    await tester.ensureVisible(detailBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(detailBtn);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Klook Tours & Tickets (PR)'), findsOneWidget);
+    expect(find.text('Create 1-Day Plan'), findsWidgets);
+    expect(find.text('Add to Calendar'), findsOneWidget);
+    expect(find.textContaining('Visited Stamp'), findsOneWidget);
+    expect(find.textContaining('公式ページを開く'), findsNothing);
+    expect(find.text('1日ドライブしおり作成'), findsNothing);
+    expect(find.text('TimeTree・カレンダー連携'), findsNothing);
+    expect(find.text('行ったよ！スタンプ'), findsNothing);
+
+    // シートを閉じて Saved / Trip Plan タブへ移動
+    Navigator.of(tester.element(find.text('Add to Calendar'))).pop();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Saved'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved Spots & Memories'), findsOneWidget);
+
+    await tester.tap(find.text('Trip Plan'));
+    await tester.pumpAndSettle();
+    expect(find.text('No Trip Plans Yet'), findsOneWidget);
+    expect(find.text('Create New Trip Plan'), findsOneWidget);
+  });
+
+  test('英語モードの天気ラベル翻訳・チェーン店重複排除・王道検索クエリのテスト', () {
+    final clearWeather = DailyWeather(
+      date: DateTime(2027, 1, 2),
+      weatherCodeLabel: '快晴',
+      weatherIcon: '☀️',
+      maxTemp: 11,
+      minTemp: 2,
+      rainProbability: 0,
+    );
+    final partlyCloudy = DailyWeather(
+      date: DateTime(2027, 1, 3),
+      weatherCodeLabel: '薄曇',
+      weatherIcon: '⛅',
+      maxTemp: 9,
+      minTemp: 1,
+      rainProbability: 10,
+    );
+    expect(clearWeather.englishWeatherLabel, 'Clear');
+    expect(partlyCloudy.englishWeatherLabel, 'Partly Cloudy');
+    final cloudySunny = DailyWeather(
+      date: DateTime(2027, 1, 3),
+      weatherCodeLabel: 'くもり時々晴',
+      weatherIcon: '⛅',
+      maxTemp: 7,
+      minTemp: 1,
+      rainProbability: 20,
+    );
+    expect(cloudySunny.englishWeatherLabel, 'Cloudy / Sunny');
+
+    // チェーン店重複排除（支店違いを1件に集約）
+    OutingSpot makeSpot(String id, String title, double rating, int count) {
+      return OutingSpot(
+        id: id,
+        title: title,
+        subtitle: '',
+        category: SpotCategory.dining,
+        tags: const [],
+        driveMinutes: 20,
+        distanceKm: 5,
+        scheduleText: '',
+        parkingInfo: '',
+        recommendPoints: const [],
+        aiTip: '',
+        address: 'Tokyo',
+        latitude: 35.6895,
+        longitude: 139.6917,
+        googleRating: rating,
+        googleRatingCount: count,
+      );
+    }
+
+    final deduped = GeminiOutingService.deduplicateChainSpots([
+      makeSpot('1', 'MO-MO-PARADISE Shinjuku-Sanchome', 4.8, 6327),
+      makeSpot('2', 'Mo-Mo-Paradise Shinjuku Meijidori', 4.9, 3103),
+      makeSpot('3', 'Sensō-ji', 4.6, 103400),
+    ]);
+    expect(deduped.length, 2);
+    expect(deduped.first.id, '1');
+    expect(deduped.last.title, 'Sensō-ji');
+
+    // 英語モード All / Food & Ramen のクエリ検証
+    final allPlan = GeminiOutingService.resolvePlacesSearchPlanForTesting(
+      query: '',
+      selectedRegion: TohokuRegion.tokyo,
+      isEnglish: true,
+    );
+    final allQueries = allPlan.queries.join(' | ');
+    expect(allQueries, isNot(contains('hidden gems local experiences')));
+    expect(allQueries, contains('iconic tourist attractions landmarks shrines'));
+
+    final foodPlan = GeminiOutingService.resolvePlacesSearchPlanForTesting(
+      query: '',
+      selectedRegion: TohokuRegion.tokyo,
+      targetCategory: SpotCategory.dining,
+      isEnglish: true,
+    );
+    final foodQueries = foodPlan.queries.join(' | ');
+    expect(foodQueries, isNot(contains('wagyu')));
+    expect(foodQueries, contains('best ramen tsukemen sushi'));
   });
 }

@@ -44,7 +44,7 @@ class WeekendOutingApp extends StatelessWidget {
     );
 
     return MaterialApp(
-      title: 'おでかけナビ',
+      title: 'Odekake Japan / おでかけナビ',
       debugShowCheckedModeBanner: false,
       scrollBehavior: const _AppScrollBehavior(),
       theme: baseTheme.copyWith(

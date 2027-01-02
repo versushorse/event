@@ -39,6 +39,46 @@ class DailyWeather {
       ? '$weatherIcon $weatherCodeLabel $tempLabel (雨$rainProbability%)'
       : '$weatherIcon $weatherCodeLabel (雨$rainProbability%)';
 
+  /// 英語モード向けの天気ラベル
+  String get englishWeatherLabel {
+    var s = weatherCodeLabel;
+    s = s
+        .replaceAll('快晴', 'Clear')
+        .replaceAll('薄曇り', 'Partly Cloudy')
+        .replaceAll('薄曇', 'Partly Cloudy')
+        .replaceAll('みぞれ', 'Sleet')
+        .replaceAll('霧', 'Fog')
+        .replaceAll('晴れ', 'Sunny')
+        .replaceAll('くもり', 'Cloudy')
+        .replaceAll('曇り', 'Cloudy')
+        .replaceAll('晴', 'Sunny')
+        .replaceAll('曇', 'Cloudy')
+        .replaceAll('大雨', 'Heavy Rain')
+        .replaceAll('雨', 'Rain')
+        .replaceAll('大雪', 'Heavy Snow')
+        .replaceAll('雪', 'Snow')
+        .replaceAll('雷', 'Thunder')
+        .replaceAll('時々', ' / ')
+        .replaceAll('のち', ' → ')
+        .replaceAll('一時', ' Brief ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return s.isEmpty ? 'Fair' : s;
+  }
+
+  /// 表示モードに応じた1日天気ラベル
+  String localizedShortLabel({required bool isEnglish}) {
+    if (!isEnglish) return shortLabel;
+    final enTemp = (maxTemp != null && minTemp != null)
+        ? '${maxTemp!.round()}°C/${minTemp!.round()}°C'
+        : (maxTemp != null
+            ? 'High ${maxTemp!.round()}°C'
+            : (minTemp != null ? 'Low ${minTemp!.round()}°C' : ''));
+    return enTemp.isNotEmpty
+        ? '$weatherIcon $englishWeatherLabel $enTemp (Rain $rainProbability%)'
+        : '$weatherIcon $englishWeatherLabel (Rain $rainProbability%)';
+  }
+
   bool get isRainy => rainProbability >= 50 || weatherCodeLabel.contains('雨') || weatherCodeLabel.contains('雪');
 }
 
@@ -60,6 +100,28 @@ class AreaWeatherSummary {
       final wday = ['', '月', '火', '水', '木', '金', '土', '日'][d.date.weekday];
       return '${d.date.month}/${d.date.day}($wday) ${d.shortLabel}';
     }).join(' ｜ ');
+  }
+
+  /// 表示モードに応じた週末天気サマリー文字列
+  String localizedSummaryText({required bool isEnglish}) {
+    if (!isEnglish) return summaryText;
+    if (dailyForecasts.isEmpty) return '🌤️ Nice weather for exploring';
+    return dailyForecasts.map((d) {
+      final wday = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][d.date.weekday];
+      return '${d.date.month}/${d.date.day} ($wday) ${d.localizedShortLabel(isEnglish: true)}';
+    }).join(' | ');
+  }
+
+  /// 表示モードに応じた天気アドバイス文
+  String localizedAdvice({required bool isEnglish}) {
+    if (!isEnglish) return adviceComment;
+    final hasRainOrCold = dailyForecasts.any(
+      (d) => d.isRainy || (d.maxTemp != null && d.maxTemp! <= 8),
+    );
+    if (hasRainOrCold) {
+      return 'Rain or chilly weather expected — indoor spots and onsen are recommended!';
+    }
+    return 'Great weather for exploring Japan!';
   }
 }
 

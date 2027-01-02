@@ -20,6 +20,19 @@ class AffiliateConfig {
 
   /// Amazonアソシエイト トラッキングID（例: 'weekendouting-22'）
   static const String amazonAssociateTag = 'weekendouting-22';
+
+  // --- 訪日客（英語）モード向けグローバルアフィリエイト設定枠 ---
+  /// Klook（ASP計測URLプレフィックス。空なら公式検索へ遷移）
+  static const String klookAffiliatePrefix = '';
+
+  /// Booking.com（アフィリエイトAID。空なら公式検索へ遷移）
+  static const String bookingAffiliateAid = '';
+
+  /// Agoda（アフィリエイトCID。空なら公式検索へ遷移）
+  static const String agodaAffiliateCid = '';
+
+  /// Japan eSIM（Airalo / Ubigi 等のアフィリエイト直接URL。空なら公式ページへ遷移）
+  static const String esimAffiliateUrl = '';
 }
 
 /// Google AdMob 本番移行用ユニットID設定（テストIDを初期設定）
@@ -36,8 +49,13 @@ class AffiliateLinkBuilder {
   static String buildGoogleEventSearchUrl({
     required String areaName,
     String keyword = '週末 イベント 子ども 家族',
+    bool isEnglish = false,
   }) {
-    final q = Uri.encodeComponent('$areaName $keyword');
+    final effectiveKeyword =
+        isEnglish && keyword == '週末 イベント 子ども 家族'
+            ? 'Japan things to do events'
+            : keyword;
+    final q = Uri.encodeComponent('$areaName $effectiveKeyword');
     return 'https://www.google.com/search?q=$q';
   }
 
@@ -179,6 +197,47 @@ class AffiliateLinkBuilder {
       return '$base&tag=${Uri.encodeComponent(AffiliateConfig.amazonAssociateTag)}';
     }
     return base;
+  }
+
+  /// Klookで体験・チケット・ツアーを検索するURL（PR / 英語モード向け）
+  static String buildKlookUrl(String keyword) {
+    final clean = keyword.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final target =
+        'https://www.klook.com/en-US/search/result/?query=${Uri.encodeComponent(clean)}';
+    if (AffiliateConfig.klookAffiliatePrefix.isNotEmpty) {
+      return '${AffiliateConfig.klookAffiliatePrefix}${Uri.encodeComponent(target)}';
+    }
+    return target;
+  }
+
+  /// Booking.comで周辺のホテル・旅館を検索するURL（PR / 英語モード向け）
+  static String buildBookingUrl(String areaName) {
+    final clean = areaName.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final base =
+        'https://www.booking.com/searchresults.html?ss=${Uri.encodeComponent(clean)}';
+    if (AffiliateConfig.bookingAffiliateAid.isNotEmpty) {
+      return '$base&aid=${Uri.encodeComponent(AffiliateConfig.bookingAffiliateAid)}';
+    }
+    return base;
+  }
+
+  /// Agodaで周辺の宿泊プランを検索するURL（PR / 英語モード向け）
+  static String buildAgodaUrl(String areaName) {
+    final clean = areaName.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final base =
+        'https://www.agoda.com/search?text=${Uri.encodeComponent(clean)}';
+    if (AffiliateConfig.agodaAffiliateCid.isNotEmpty) {
+      return '$base&cid=${Uri.encodeComponent(AffiliateConfig.agodaAffiliateCid)}';
+    }
+    return base;
+  }
+
+  /// 訪日客向け Japan eSIM 案内URL（PR / 英語モード向け）
+  static String buildJapanEsimUrl() {
+    if (AffiliateConfig.esimAffiliateUrl.isNotEmpty) {
+      return AffiliateConfig.esimAffiliateUrl;
+    }
+    return 'https://www.airalo.com/japan-esim';
   }
 }
 

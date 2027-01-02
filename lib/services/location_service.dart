@@ -13,6 +13,16 @@ class LocationResult {
     required this.longitude,
     required this.label,
   });
+
+  /// 表示モードに応じたエリア名
+  String localizedLabel({required bool isEnglish}) {
+    if (!isEnglish) return label;
+    return LocationService.guessAreaName(
+      latitude,
+      longitude,
+      isEnglish: true,
+    );
+  }
 }
 
 class LocationService {
@@ -114,42 +124,50 @@ class LocationService {
   }
 
   /// 緯度経度からおおよそのエリア名を推定（逆ジオコーディングの軽量フォールバック）
-  static String _guessAreaName(double lat, double lng) {
+  static String _guessAreaName(double lat, double lng) =>
+      guessAreaName(lat, lng, isEnglish: false);
+
+  /// 緯度経度からおおよそのエリア名を推定（英語・日本語切替対応）
+  static String guessAreaName(
+    double lat,
+    double lng, {
+    bool isEnglish = false,
+  }) {
     // 東北・宮城
     if (lat >= 38.20 && lat <= 38.50 && lng >= 140.70 && lng <= 141.10) {
-      return '宮城・仙台・泉エリア';
+      return isEnglish ? 'Sendai / Miyagi Area' : '宮城・仙台・泉エリア';
     } else if (lat >= 37.80 && lat <= 39.00 && lng >= 140.00 && lng <= 141.50) {
-      return '宮城・東北エリア';
+      return isEnglish ? 'Miyagi / Tohoku Area' : '宮城・東北エリア';
     }
     // 関東
     else if (lat >= 35.65 && lat <= 35.75 && lng >= 139.65 && lng <= 139.80) {
-      return '東京都心周辺';
+      return isEnglish ? 'Central Tokyo' : '東京都心周辺';
     } else if (lat >= 35.55 && lat < 35.65 && lng >= 139.55 && lng <= 139.75) {
-      return '城南・川崎エリア';
+      return isEnglish ? 'Kawasaki / South Tokyo' : '城南・川崎エリア';
     } else if (lat >= 35.40 && lat < 35.55 && lng >= 139.55 && lng <= 139.70) {
-      return '横浜エリア';
+      return isEnglish ? 'Yokohama Area' : '横浜エリア';
     } else if (lat >= 35.60 && lat <= 35.80 && lng >= 139.30 && lng < 139.60) {
-      return '東京多摩エリア';
+      return isEnglish ? 'West Tokyo (Tama)' : '東京多摩エリア';
     } else if (lat >= 35.80 && lat <= 36.00 && lng >= 139.50 && lng <= 139.75) {
-      return '埼玉南・さいたまエリア';
+      return isEnglish ? 'Saitama Area' : '埼玉南・さいたまエリア';
     } else if (lat >= 35.55 && lat <= 35.75 && lng >= 139.85 && lng <= 140.20) {
-      return '千葉西・湾岸エリア';
+      return isEnglish ? 'Chiba Bay Area' : '千葉西・湾岸エリア';
     }
     // 中部・関西・その他主要都市
     else if (lat >= 35.00 && lat <= 35.30 && lng >= 136.80 && lng <= 137.10) {
-      return '愛知・名古屋エリア';
+      return isEnglish ? 'Nagoya / Aichi Area' : '愛知・名古屋エリア';
     } else if (lat >= 34.60 && lat <= 34.85 && lng >= 135.40 && lng <= 135.65) {
-      return '大阪エリア';
+      return isEnglish ? 'Osaka Area' : '大阪エリア';
     } else if (lat >= 34.95 && lat <= 35.10 && lng >= 135.70 && lng <= 135.85) {
-      return '京都エリア';
+      return isEnglish ? 'Kyoto Area' : '京都エリア';
     } else if (lat >= 34.65 && lat <= 34.75 && lng >= 135.15 && lng <= 135.30) {
-      return '兵庫・神戸エリア';
+      return isEnglish ? 'Kobe / Hyogo Area' : '兵庫・神戸エリア';
     } else if (lat >= 33.50 && lat <= 33.70 && lng >= 130.30 && lng <= 130.50) {
-      return '福岡エリア';
+      return isEnglish ? 'Fukuoka Area' : '福岡エリア';
     } else if (lat >= 43.00 && lat <= 43.15 && lng >= 141.25 && lng <= 141.45) {
-      return '北海道・札幌エリア';
+      return isEnglish ? 'Sapporo / Hokkaido Area' : '北海道・札幌エリア';
     }
-    return '現在地（GPS）';
+    return isEnglish ? 'Current Location (GPS)' : '現在地（GPS）';
   }
 
   /// 現在地からスポットまでの直線距離（km）を計算

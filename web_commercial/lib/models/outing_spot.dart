@@ -92,6 +92,24 @@ enum TohokuRegion {
     aomori,
   ];
 
+  /// 英語（訪日客）モードの初期定番エリアセット
+  static const List<TohokuRegion> defaultInboundRegions = [
+    tokyo,
+    kyoto,
+    osaka,
+    hokkaido,
+    fukuoka,
+    okinawa,
+  ];
+
+  /// 都道府県の英語表示名（例: tokyo -> Tokyo）
+  String get englishLabel =>
+      name.isEmpty ? label : '${name[0].toUpperCase()}${name.substring(1)}';
+
+  /// 表示モードに応じた都道府県ラベル
+  String localizedLabel({required bool isEnglish}) =>
+      isEnglish ? englishLabel : label;
+
   /// 地方区分一覧
   static const List<String> allAreaGroups = [
     '北海道',
@@ -106,6 +124,29 @@ enum TohokuRegion {
   /// 指定地方に属する都道府県一覧
   static List<TohokuRegion> regionsByGroup(String group) =>
       values.where((r) => r.areaGroup == group).toList();
+
+  /// 表示モードに応じた地方グループ見出し名
+  static String localizedAreaGroup(String group, {required bool isEnglish}) {
+    if (!isEnglish) return group;
+    switch (group) {
+      case '北海道':
+        return 'Hokkaido';
+      case '東北':
+        return 'Tohoku';
+      case '関東':
+        return 'Kanto (Tokyo)';
+      case '中部・北陸':
+        return 'Chubu & Hokuriku';
+      case '関西':
+        return 'Kansai (Kyoto / Osaka)';
+      case '中国・四国':
+        return 'Chugoku & Shikoku';
+      case '九州・沖縄':
+        return 'Kyushu & Okinawa';
+      default:
+        return group;
+    }
+  }
 
   /// enum名（例: 'miyagi', 'tokyo'）から復元
   static TohokuRegion? fromKey(String key) {
@@ -192,7 +233,9 @@ enum SpotCategory {
   onsen('温泉・日帰り銭湯', '♨️'),
   indoor('屋内スポット', '🏛️'),
   smallPark('小さな公園', '🌳'),
-  sightseeing('神社仏閣', '⛩️');
+  sightseeing('神社仏閣', '⛩️'),
+  shopping('ショッピング・アニメ', '🛍️'),
+  nightlife('繁華街・ナイトライフ', '🏮');
 
   final String label;
   final String icon;
@@ -208,6 +251,53 @@ enum SpotCategory {
         smallPark,
         sightseeing,
       ];
+
+  /// 英語（訪日客）モード：観光庁「インバウンド消費動向調査」の実行率ランキング準拠7ジャンル
+  static List<SpotCategory> get inboundCategories => const [
+        dining,
+        shopping,
+        nightlife,
+        tourism,
+        onsen,
+        sightseeing,
+        indoor,
+      ];
+
+  /// 表示モードに応じたジャンル名
+  String localizedLabel({required bool isEnglish}) {
+    if (!isEnglish) return label;
+    switch (this) {
+      case SpotCategory.dining:
+      case SpotCategory.gourmet:
+        return 'Food & Ramen';
+      case SpotCategory.shopping:
+        return 'Shopping & Anime';
+      case SpotCategory.nightlife:
+        return 'City Walk & Nightlife';
+      case SpotCategory.tourism:
+        return 'Scenic & Nature';
+      case SpotCategory.onsen:
+        return 'Onsen & Bathhouse';
+      case SpotCategory.sightseeing:
+        return 'Shrines & Temples';
+      case SpotCategory.indoor:
+        return 'Indoor & Museums';
+      case SpotCategory.park:
+        return 'Large Parks';
+      case SpotCategory.smallPark:
+        return 'Local Parks';
+      case SpotCategory.event:
+        return 'Events';
+    }
+  }
+
+  /// 表示モードに応じたジャンルアイコン
+  String localizedIcon({required bool isEnglish}) {
+    if (isEnglish && (this == SpotCategory.dining || this == SpotCategory.gourmet)) {
+      return '🍜';
+    }
+    return icon;
+  }
 
   /// ホーム画面の初期表示ジャンル（「温泉・日帰り銭湯」と「神社仏閣」を除いた5ジャンル）
   static List<SpotCategory> get defaultVisibleCategories => const [
@@ -264,6 +354,31 @@ enum SpotTag {
     }
     return null;
   }
+
+  /// 表示モードに応じたタグ名
+  String localizedLabel({required bool isEnglish}) {
+    if (!isEnglish) return label;
+    switch (this) {
+      case SpotTag.food:
+        return 'Food & Sweets';
+      case SpotTag.kids:
+        return 'Parks';
+      case SpotTag.onsen:
+        return 'Onsen & Spa';
+      case SpotTag.nature:
+        return 'Nature';
+      case SpotTag.indoor:
+        return 'Indoor / Rainy OK';
+      case SpotTag.freeParking:
+        return 'Free Parking';
+      case SpotTag.freeEntry:
+        return 'Free Entry';
+      case SpotTag.toddler:
+        return 'Activities';
+      case SpotTag.baby:
+        return 'Walk & Stroll';
+    }
+  }
 }
 
 /// 誰が「行きたい！」に追加したか（共有メンバー / 個人保存用。既存index互換のため順序維持）
@@ -283,6 +398,21 @@ enum PartnerPick {
       if (pick.name == key) return pick;
     }
     return null;
+  }
+
+  /// 表示モードに応じたラベル
+  String localizedLabel({required bool isEnglish}) {
+    if (!isEnglish) return label;
+    switch (this) {
+      case PartnerPick.husband:
+        return 'Member A';
+      case PartnerPick.wife:
+        return 'Member B';
+      case PartnerPick.both:
+        return 'Both Want to Go!';
+      case PartnerPick.me:
+        return 'Want to Go!';
+    }
   }
 }
 
@@ -308,6 +438,31 @@ enum TripItemType {
       if (t.name == name) return t;
     }
     return TripItemType.sightseeing;
+  }
+
+  /// 表示モードに応じたラベル
+  String localizedLabel({required bool isEnglish}) {
+    if (!isEnglish) return label;
+    switch (this) {
+      case TripItemType.shinkansen:
+        return 'Shinkansen / Express';
+      case TripItemType.flight:
+        return 'Flight / Airport';
+      case TripItemType.train:
+        return 'Train / Bus';
+      case TripItemType.car:
+        return 'Drive / Car';
+      case TripItemType.sightseeing:
+        return 'Sightseeing';
+      case TripItemType.food:
+        return 'Food & Cafe';
+      case TripItemType.hotel:
+        return 'Hotel / Onsen';
+      case TripItemType.shopping:
+        return 'Shopping';
+      case TripItemType.other:
+        return 'Other';
+    }
   }
 }
 
@@ -442,18 +597,18 @@ class TripPlan {
   }
 
   /// LINEやTimeTreeにそのまま貼り付けられる共有テキストを生成
-  String toShareText() {
+  String toShareText({bool isEnglish = false}) {
     final buf = StringBuffer();
-    buf.writeln('📒【旅のしおり】$title');
+    buf.writeln(isEnglish ? '📒 [Trip Plan] $title' : '📒【旅のしおり】$title');
     if (subtitle.isNotEmpty) {
       buf.writeln('✨ $subtitle');
     }
     buf.writeln('━━━━━━━━━━━━━━');
     for (int d = 1; d <= totalDays; d++) {
       final dayItems = items.where((i) => i.dayNumber == d).toList();
-      buf.writeln('\n📅【Day $d】');
+      buf.writeln(isEnglish ? '\n📅 [Day $d]' : '\n📅【Day $d】');
       if (dayItems.isEmpty) {
-        buf.writeln('  （予定なし）');
+        buf.writeln(isEnglish ? '  (No activities yet)' : '  （予定なし）');
       } else {
         for (final item in dayItems) {
           buf.writeln('⏰ ${item.timeText}  ${item.type.icon} ${item.title}');
@@ -736,6 +891,27 @@ class OutingSpot {
     return '⭐ $r';
   }
 
+  /// 表示モードに応じたGoogle評価バッジ文字列
+  String localizedGoogleRatingBadgeText({required bool isEnglish}) {
+    if (!isEnglish) return googleRatingBadgeText;
+    if (googleRating == null || googleRating! <= 0) return '';
+    final r = googleRating!.toStringAsFixed(1);
+    if (googleRatingCount != null && googleRatingCount! > 0) {
+      return '⭐ $r ($googleRatingCount reviews)';
+    }
+    return '⭐ $r';
+  }
+
+  /// 表示モードに応じた情報ソースバッジ名
+  String localizedSourceBadgeLabel({required bool isEnglish}) {
+    if (!isEnglish) return sourceBadgeLabel;
+    if (sourceInfo.contains('Google') || id.startsWith('google_place_')) {
+      return 'Google Maps';
+    }
+    if (url.isNotEmpty) return 'Official';
+    return 'Local Guide';
+  }
+
   /// 車での所要時間を「約1時間15分」のような文字列に変換する
   String get driveTimeLabel {
     if (driveMinutes < 60) {
@@ -839,8 +1015,32 @@ class OutingSpot {
     return 'https://www.google.com/maps/search/?api=1&query=$query';
   }
 
+  /// 訪日客モード向けの徒歩・電車移動目安ラベル
+  String get transitOrWalkLabel {
+    if (distanceKm < 2.0) {
+      final walkMinutes = (distanceKm / 0.08).round().clamp(1, 30);
+      return 'Walk ~$walkMinutes min';
+    }
+    if (driveMinutes < 60) {
+      return 'Transit ~$driveMinutes min';
+    }
+    final hours = driveMinutes ~/ 60;
+    final mins = driveMinutes % 60;
+    if (mins == 0) {
+      return 'Transit ~${hours}h';
+    }
+    return 'Transit ~${hours}h ${mins}m';
+  }
+
+  /// 訪日客モード向けのGoogleマップ徒歩／電車ルートURL
+  String get googleMapsTransitUrl {
+    final dest = Uri.encodeComponent('$title $address');
+    final mode = distanceKm < 1.5 ? 'walking' : 'transit';
+    return 'https://www.google.com/maps/dir/?api=1&destination=$dest&travelmode=$mode';
+  }
+
   /// Googleカレンダー（＆TimeTreeのOSカレンダー連携）へ予定追加するURL（案E）
-  String toGoogleCalendarUrl(DateTime targetDate) {
+  String toGoogleCalendarUrl(DateTime targetDate, {bool isEnglish = false}) {
     final y = targetDate.year.toString().padLeft(4, '0');
     final m = targetDate.month.toString().padLeft(2, '0');
     final d = targetDate.day.toString().padLeft(2, '0');
@@ -849,19 +1049,28 @@ class OutingSpot {
     final nm = nextDay.month.toString().padLeft(2, '0');
     final nd = nextDay.day.toString().padLeft(2, '0');
 
-    final details = [
-      '${category.icon} $subtitle',
-      '🚗 $driveTimeLabel（約${distanceKm.toStringAsFixed(0)}km）',
-      '📅 $scheduleText',
-      '🅿️ $parkingInfo',
-      if (coupleNote.isNotEmpty) '💬 メモ: $coupleNote',
-      if (url.isNotEmpty) '🌐 公式/元記事: $url',
-      '🗺️ 地図: $googleMapsUrl',
-    ].join('\n');
+    final details = isEnglish
+        ? [
+            '${category.icon} $subtitle',
+            '🚇 $transitOrWalkLabel (~${distanceKm.toStringAsFixed(0)} km)',
+            '📅 $scheduleText',
+            if (coupleNote.isNotEmpty) '💬 Note: $coupleNote',
+            if (url.isNotEmpty) '🌐 Official: $url',
+            '🗺️ Map: $googleMapsTransitUrl',
+          ].join('\n')
+        : [
+            '${category.icon} $subtitle',
+            '🚗 $driveTimeLabel（約${distanceKm.toStringAsFixed(0)}km）',
+            '📅 $scheduleText',
+            '🅿️ $parkingInfo',
+            if (coupleNote.isNotEmpty) '💬 メモ: $coupleNote',
+            if (url.isNotEmpty) '🌐 公式/元記事: $url',
+            '🗺️ 地図: $googleMapsUrl',
+          ].join('\n');
 
     return Uri.https('www.google.com', '/calendar/render', {
       'action': 'TEMPLATE',
-      'text': '🚗 $title',
+      'text': isEnglish ? '📍 $title' : '🚗 $title',
       'dates': '$y$m$d/$ny$nm$nd',
       'details': details,
       'location': address,
@@ -869,7 +1078,15 @@ class OutingSpot {
   }
 
   /// TimeTreeアプリへ貼り付けやすいコンパクト予定テキスト（案E）
-  String toTimeTreeCopyText() {
+  String toTimeTreeCopyText({bool isEnglish = false}) {
+    if (isEnglish) {
+      return '[$title]\n'
+          '📍 Location: $address\n'
+          '🚇 Access: $transitOrWalkLabel\n'
+          '📅 Hours: $scheduleText\n'
+          '${coupleNote.isNotEmpty ? "💬 Note: $coupleNote\n" : ""}'
+          '🌐 ${url.isNotEmpty ? url : googleMapsTransitUrl}';
+    }
     return '【$title】\n'
         '📍 場所: $address\n'
         '🚗 移動: $driveTimeLabel\n'
@@ -880,7 +1097,26 @@ class OutingSpot {
   }
 
   /// LINEなどに共有するためのテキストを生成する
-  String toShareText() {
+  String toShareText({bool isEnglish = false}) {
+    if (isEnglish) {
+      final tagText = tags
+          .map((t) => '#${t.localizedLabel(isEnglish: true).replaceAll(' ', '')}')
+          .join(' ');
+      final points = recommendPoints.map((p) => '• $p').join('\n');
+      final notePart = coupleNote.isNotEmpty ? '\n💬 Note: $coupleNote\n' : '';
+      final visitedPart = isVisited
+          ? '\n💮 Visited ($visitedDate / ★$visitedRating): $visitedMemory\n'
+          : '';
+      final urlPart = url.isNotEmpty ? '\n🌐 Official: $url\n' : '';
+      return '[Odekake Japan] ${category.icon} $title\n'
+          '🏷️ Source: ${localizedSourceBadgeLabel(isEnglish: true)}\n'
+          '📍 Address: $address\n'
+          '🚇 $transitOrWalkLabel (~${distanceKm.toStringAsFixed(0)} km)\n'
+          '📅 $scheduleText\n'
+          '$tagText$notePart$visitedPart$urlPart\n'
+          '✨ Highlights\n$points\n\n'
+          '🗺️ Google Maps: $googleMapsTransitUrl';
+    }
     final tagText = tags.map((t) => '#${t.label}').join(' ');
     final points = recommendPoints.map((p) => '・$p').join('\n');
     final notePart = coupleNote.isNotEmpty ? '\n💬 メモ: $coupleNote\n' : '';

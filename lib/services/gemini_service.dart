@@ -1,5 +1,6 @@
 // Gemini AI / リアルタイムWebイベントスクレイピング / Google Places API (New) 統合検索サービス
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart' show DateTimeRange;
 import 'package:http/http.dart' as http;
 import '../config/api_keys.local.dart';
@@ -424,6 +425,7 @@ class GeminiOutingService {
     double? searchCenterLng,
     String? mapCenterLabel,
     int searchRadiusKm = defaultSearchRadiusKm,
+    bool isEnglish = false,
   }) async {
     final apiKey = _effectiveGeminiApiKey;
     final mapsKey = AppApiKeys.googleMapsApiKey.trim();
@@ -493,6 +495,7 @@ class GeminiOutingService {
           targetCategory: singleCategory,
           targetCategories: effectiveCategories,
           searchRadiusKm: searchRadiusKm,
+          isEnglish: isEnglish,
         );
         if (placesResult != null && placesResult.spots.isNotEmpty) {
           final finalSpots = placesResult.spots;
@@ -545,6 +548,10 @@ class GeminiOutingService {
     'ハンバーガー', 'ファミレス', 'バイキング', 'ビュッフェ', '食べ放題', '居酒屋',
     'お好み焼き', 'もんじゃ', 'たこ焼き', '韓国料理', 'タイ料理', '定食', '食堂', '弁当',
     '牛丼', '親子丼', 'かつ丼', 'カツ丼', 'サンドイッチ', 'おいも',
+    // 訪日客向け英語グルメ・食事条件キーワード
+    'ramen', 'sushi', 'wagyu', 'yakiniku', 'izakaya', 'matcha', 'tempura',
+    'udon', 'soba', 'tonkatsu', 'curry', 'cafe', 'coffee', 'halal',
+    'vegetarian', 'vegan', 'street food', 'seafood', 'bakery', 'dessert',
   ];
 
   /// 具体的な料理名・飲食店ジャンルを含むキーワードか判定する
@@ -612,8 +619,27 @@ class GeminiOutingService {
         cleanQuery.contains('参拝') ||
         cleanQuery.contains('八幡宮') ||
         cleanQuery.contains('東照宮') ||
-        cleanQuery.contains('稲荷')) {
+        cleanQuery.contains('稲荷') ||
+        cleanQuery.toLowerCase().contains('shrine') ||
+        cleanQuery.toLowerCase().contains('temple')) {
       return SpotCategory.sightseeing;
+    }
+    if (cleanQuery.toLowerCase().contains('shopping') ||
+        cleanQuery.toLowerCase().contains('anime') ||
+        cleanQuery.toLowerCase().contains('tax-free') ||
+        cleanQuery.toLowerCase().contains('souvenir') ||
+        cleanQuery.contains('ショッピング') ||
+        cleanQuery.contains('アニメ') ||
+        cleanQuery.contains('お土産')) {
+      return SpotCategory.shopping;
+    }
+    if (cleanQuery.toLowerCase().contains('nightlife') ||
+        cleanQuery.toLowerCase().contains('izakaya') ||
+        cleanQuery.toLowerCase().contains('bar') ||
+        cleanQuery.contains('繁華街') ||
+        cleanQuery.contains('ナイトライフ') ||
+        cleanQuery.contains('横丁')) {
+      return SpotCategory.nightlife;
     }
     if (cleanQuery.contains('食事') ||
         cleanQuery.contains('ランチ') ||
@@ -665,6 +691,7 @@ class GeminiOutingService {
   static const Map<TohokuRegion, List<String>> _regionKeywordMap = {
     TohokuRegion.miyagi: [
       '仙台', '松島', '秋保', '作並', '鳴子', '石巻', '気仙沼', '定義', '塩竈', '多賀城', '白石', '女川', '南三陸',
+      'sendai', 'matsushima',
     ],
     TohokuRegion.yamagata: [
       '山寺', '立石寺', '天童', '東根', '上山', 'かみのやま', '米沢', '鶴岡', '酒田', '銀山', '寒河江', '尾花沢', '加茂水族館', '羽黒山', '蔵王温泉',
@@ -681,42 +708,42 @@ class GeminiOutingService {
     TohokuRegion.aomori: [
       '弘前', '八戸', '十和田', '奥入瀬', '浅虫', '恐山',
     ],
-    TohokuRegion.hokkaido: ['札幌', '函館', '小樽', '旭川', '富良野'],
+    TohokuRegion.hokkaido: ['札幌', '函館', '小樽', '旭川', '富良野', 'sapporo', 'hakodate', 'otaru', 'niseko'],
     TohokuRegion.ibaraki: ['水戸', 'つくば', '大洗', 'ひたちなか', '笠間'],
-    TohokuRegion.tochigi: ['宇都宮', '那須', '日光', '鬼怒川', '佐野', '益子'],
+    TohokuRegion.tochigi: ['宇都宮', '那須', '日光', '鬼怒川', '佐野', '益子', 'nikko'],
     TohokuRegion.gunma: ['高崎', '前橋', '草津', '伊香保', 'みなかみ'],
     TohokuRegion.saitama: ['さいたま', '川越', '秩父', '長瀞', '越谷'],
-    TohokuRegion.chiba: ['幕張', '浦安', '舞浜', '成田', '木更津', '房総', '銚子', 'ディズニー'],
-    TohokuRegion.tokyo: ['東京駅', '新宿', '渋谷', 'お台場', '浅草', '上野', '池袋', '立川', '八王子', '品川', '秋葉原', '高尾山'],
-    TohokuRegion.kanagawa: ['横浜', '鎌倉', '箱根', '江ノ島', '江の島', '湘南', '横須賀', '川崎', '小田原', 'みなとみらい'],
+    TohokuRegion.chiba: ['幕張', '浦安', '舞浜', '成田', '木更津', '房総', '銚子', 'ディズニー', 'narita'],
+    TohokuRegion.tokyo: ['東京駅', '新宿', '渋谷', 'お台場', '浅草', '上野', '池袋', '立川', '八王子', '品川', '秋葉原', '高尾山', 'shibuya', 'shinjuku', 'asakusa', 'akihabara', 'ginza', 'ueno', 'harajuku', 'roppongi', 'odaiba'],
+    TohokuRegion.kanagawa: ['横浜', '鎌倉', '箱根', '江ノ島', '江の島', '湘南', '横須賀', '川崎', '小田原', 'みなとみらい', 'yokohama', 'kamakura', 'hakone'],
     TohokuRegion.niigata: ['長岡', '越後湯沢', '苗場', '村上', '佐渡', '上越'],
     TohokuRegion.toyama: ['黒部', '立山'],
-    TohokuRegion.ishikawa: ['金沢', '加賀', '能登'],
+    TohokuRegion.ishikawa: ['金沢', '加賀', '能登', 'kanazawa'],
     TohokuRegion.fukui: ['東尋坊'],
     TohokuRegion.yamanashi: ['甲府', '河口湖', '富士急', '八ヶ岳', '清里'],
     TohokuRegion.nagano: ['松本', '上高地', '諏訪', '白馬', '善光寺', '軽井沢'],
     TohokuRegion.gifu: ['飛騨', '高山', '白川郷'],
     TohokuRegion.shizuoka: ['熱海', '伊豆', '浜松', '御殿場', '富士宮'],
-    TohokuRegion.aichi: ['名古屋', 'ジブリパーク', 'レゴランド', '犬山', '岡崎'],
+    TohokuRegion.aichi: ['名古屋', 'ジブリパーク', 'レゴランド', '犬山', '岡崎', 'nagoya'],
     TohokuRegion.mie: ['伊勢'],
     TohokuRegion.shiga: ['琵琶湖'],
-    TohokuRegion.kyoto: ['嵐山', '祇園', '宇治'],
-    TohokuRegion.osaka: ['梅田', '難波', 'なんば', 'USJ', 'ユニバ'],
-    TohokuRegion.hyogo: ['神戸', '有馬', '姫路', '淡路島'],
+    TohokuRegion.kyoto: ['嵐山', '祇園', '宇治', 'gion', 'arashiyama'],
+    TohokuRegion.osaka: ['梅田', '難波', 'なんば', 'USJ', 'ユニバ', 'dotonbori', 'namba', 'umeda'],
+    TohokuRegion.hyogo: ['神戸', '有馬', '姫路', '淡路島', 'kobe', 'himeji'],
     TohokuRegion.wakayama: ['白浜'],
     TohokuRegion.tottori: ['鳥取砂丘'],
     TohokuRegion.shimane: ['出雲'],
     TohokuRegion.okayama: ['倉敷'],
-    TohokuRegion.hiroshima: ['宮島', '厳島'],
+    TohokuRegion.hiroshima: ['宮島', '厳島', 'miyajima'],
     TohokuRegion.kagawa: ['高松'],
     TohokuRegion.ehime: ['道後', '松山'],
-    TohokuRegion.fukuoka: ['博多', '天神', '太宰府', '糸島'],
-    TohokuRegion.nagasaki: ['ハウステンボス'],
+    TohokuRegion.fukuoka: ['博多', '天神', '太宰府', '糸島', 'hakata', 'tenjin'],
+    TohokuRegion.nagasaki: ['ハウステンボス', 'nagasaki'],
     TohokuRegion.kumamoto: ['阿蘇'],
     TohokuRegion.oita: ['別府', '由布院', '湯布院'],
     TohokuRegion.miyazaki: ['高千穂'],
     TohokuRegion.kagoshima: ['桜島'],
-    TohokuRegion.okinawa: ['那覇', '美ら海', '恩納村', '石垣島', '宮古島'],
+    TohokuRegion.okinawa: ['那覇', '美ら海', '恩納村', '石垣島', '宮古島', 'naha', 'ishigaki'],
   };
 
   /// テスト用：検索クエリから全国47都道府県を判定する
@@ -816,6 +843,7 @@ class GeminiOutingService {
   /// フリーワード内に全国47都道府県名や主要観光地が含まれているか判定
   static TohokuRegion? _detectQueryRegion(String query) {
     if (query.isEmpty) return null;
+    final lowerQuery = query.toLowerCase();
 
     // 1. フル都道府県名（例: 「東京都」を「京都」より先に判定）
     for (final region in TohokuRegion.values) {
@@ -824,19 +852,22 @@ class GeminiOutingService {
       }
     }
 
-    // 2. 主要観光地・都市名キーワード
+    // 2. 主要観光地・都市名キーワード（英語小文字にも対応）
     for (final entry in _regionKeywordMap.entries) {
       for (final kw in entry.value) {
-        if (query.contains(kw)) {
+        if (query.contains(kw) || lowerQuery.contains(kw.toLowerCase())) {
           return entry.key;
         }
       }
     }
 
-    // 3. 短縮都道府県名（末尾の 都/府/県 を除いた名称。tokyo が kyoto より先に並ぶ）
+    // 3. 短縮都道府県名・英語都道府県名（末尾の 都/府/県 を除いた名称。tokyo が kyoto より先に並ぶ）
     for (final region in TohokuRegion.values) {
       final shortName = region.label.replaceFirst(RegExp(r'(都|府|県)$'), '');
       if (shortName.isNotEmpty && query.contains(shortName)) {
+        return region;
+      }
+      if (lowerQuery.contains(region.englishLabel.toLowerCase())) {
         return region;
       }
     }
@@ -977,6 +1008,111 @@ class GeminiOutingService {
     return copy;
   }
 
+  /// 英語モードで同一ブランド・チェーン店の重複を人気上位1店舗に整理する
+  static List<OutingSpot> deduplicateChainSpots(List<OutingSpot> spots) {
+    final seen = <String>{};
+    final result = <OutingSpot>[];
+    final stopWords = <String>{
+      'shinjuku',
+      'shibuya',
+      'ginza',
+      'roppongi',
+      'asakusa',
+      'harajuku',
+      'ikebukuro',
+      'akihabara',
+      'ueno',
+      'tokyo',
+      'osaka',
+      'kyoto',
+      'yokohama',
+      'nagoya',
+      'fukuoka',
+      'sapporo',
+      'sendai',
+      'meijidori',
+      'sanchome',
+      'chome',
+      'honten',
+      'main',
+      'branch',
+      'flagship',
+      'store',
+      'shop',
+      'restaurant',
+      'japan',
+      'building',
+      'bldg',
+      'peace',
+      'east',
+      'west',
+      'north',
+      'south',
+      'station',
+      'area',
+      'the',
+      'and',
+    };
+
+    String brandKey(String title) {
+      final cleaned = title
+          .toLowerCase()
+          .replaceAll(RegExp(r'\([^)]*\)'), ' ')
+          .replaceAll(RegExp(r'[^a-z0-9\s\u3040-\u30ff\u4e00-\u9fff]'), ' ')
+          .replaceAll(RegExp(r'\b\d+\b'), ' ')
+          .trim();
+      final tokens = cleaned
+          .split(RegExp(r'\s+'))
+          .where((t) => t.isNotEmpty && !stopWords.contains(t))
+          .toList();
+      if (tokens.isEmpty) {
+        return title.toLowerCase().trim();
+      }
+      // 先頭2トークン程度をブランド識別キーにする（例: "mo mo paradise"）
+      return tokens.take(3).join(' ');
+    }
+
+    for (final s in spots) {
+      final key = brandKey(s.title);
+      if (seen.add(key)) {
+        result.add(s);
+      }
+    }
+    return result;
+  }
+
+  /// 都道府県タブ選択時は自宅からの距離ではなく「人気度（評価×レビュー件数）降順→県中心近い順」で並べる
+  static List<OutingSpot> sortSpotsForRegionTab(
+    List<OutingSpot> spots, {
+    required TohokuRegion region,
+  }) {
+    double popularityScore(OutingSpot s) {
+      final rating = s.googleRating ?? 0.0;
+      final count = s.googleRatingCount ?? 0;
+      return rating * math.log(count + 1);
+    }
+
+    final copy = List<OutingSpot>.from(spots);
+    copy.sort((a, b) {
+      final scoreCompare = popularityScore(b).compareTo(popularityScore(a));
+      if (scoreCompare != 0) return scoreCompare;
+      final da = LocationService.calculateDistanceKm(
+        startLat: region.centerLat,
+        startLng: region.centerLng,
+        endLat: a.latitude,
+        endLng: a.longitude,
+      );
+      final db = LocationService.calculateDistanceKm(
+        startLat: region.centerLat,
+        startLng: region.centerLng,
+        endLat: b.latitude,
+        endLng: b.longitude,
+      );
+      return da.compareTo(db);
+    });
+    return copy;
+  }
+
   /// 座標からおおよその県名・エリア名を返す
   static String _guessPrefectureOrCityName(double lat, double lng) {
     if (!TohokuRegion.isInJapan(lat, lng)) {
@@ -998,6 +1134,11 @@ class GeminiOutingService {
       if (shortName.isNotEmpty) {
         s = s.replaceAll(shortName, ' ');
       }
+      s = s.replaceAll(
+        RegExp('\\b${RegExp.escape(region.englishLabel)}\\b',
+            caseSensitive: false),
+        ' ',
+      );
     }
     // 3. ジャンル定型語を除去
     const words = [
@@ -1005,6 +1146,7 @@ class GeminiOutingService {
       '地元グルメ・食事処', '地元グルメ', '食事処', '観光地・名所', '観光地', '名所',
       '大きな公園（小学生）', '大きな公園', '小さな公園', '公園', '温泉・日帰り銭湯', '温泉', '銭湯',
       '屋内スポット', '屋内', '神社仏閣', '神社', '仏閣', '寺院',
+      'ショッピング・アニメ', 'ショッピング', '繁華街・ナイトライフ', 'ナイトライフ',
     ];
     for (final w in words) {
       s = s.replaceAll(w, ' ');
@@ -1018,7 +1160,60 @@ class GeminiOutingService {
     required String specificKeyword,
     required String queryPrefix,
     required String rawQuery,
+    bool isEnglish = false,
   }) {
+    if (isEnglish) {
+      final prefix = specificKeyword.isNotEmpty ? specificKeyword : queryPrefix;
+      switch (category) {
+        case SpotCategory.dining:
+        case SpotCategory.gourmet:
+          return [
+            '$prefix best ramen tsukemen sushi',
+            '$prefix izakaya japanese restaurant local food market',
+          ];
+        case SpotCategory.shopping:
+          return [
+            '$prefix shopping anime souvenirs tax free',
+            '$prefix department store electronics gifts',
+          ];
+        case SpotCategory.nightlife:
+          return [
+            '$prefix nightlife izakaya bar street food downtown',
+            '$prefix night view shopping street alley',
+          ];
+        case SpotCategory.tourism:
+          return [
+            '$prefix scenic spot viewpoint castle garden',
+            '$prefix nature landmark sightseeing attraction',
+          ];
+        case SpotCategory.onsen:
+          return [
+            '$prefix onsen hot spring public bath sento',
+            '$prefix rotenburo spa sauna day use onsen',
+          ];
+        case SpotCategory.sightseeing:
+          return [
+            '$prefix shrine temple historic landmark',
+            '$prefix shinto shrine buddhist temple torii',
+          ];
+        case SpotCategory.indoor:
+          return [
+            '$prefix museum aquarium art gallery indoor',
+            '$prefix cultural experience workshop rainy day',
+          ];
+        case SpotCategory.park:
+        case SpotCategory.smallPark:
+          return ['$prefix park garden walking trail'];
+        default:
+          if (rawQuery.isNotEmpty) {
+            return ['$rawQuery Japan sightseeing'];
+          }
+          return [
+            '$prefix iconic tourist attractions landmarks shrines',
+            '$prefix famous sightseeing shopping ramen sushi',
+          ];
+      }
+    }
     switch (category) {
       case SpotCategory.event:
         return specificKeyword.isNotEmpty
@@ -1074,6 +1269,22 @@ class GeminiOutingService {
             : [
                 '$queryPrefix 神社 八幡宮 東照宮 稲荷神社 神宮',
                 '$queryPrefix 寺院 仏閣 観音 不動尊 大社',
+              ];
+
+      case SpotCategory.shopping:
+        return specificKeyword.isNotEmpty
+            ? ['$specificKeyword 周辺 ショッピング モール お土産 アニメ', '$specificKeyword 周辺 百貨店 家電量販店 雑貨']
+            : [
+                '$queryPrefix ショッピング モール お土産 アニメ',
+                '$queryPrefix 百貨店 家電量販店 雑貨 免税',
+              ];
+
+      case SpotCategory.nightlife:
+        return specificKeyword.isNotEmpty
+            ? ['$specificKeyword 周辺 繁華街 居酒屋 横丁 食べ歩き', '$specificKeyword 周辺 夜景 ナイトスポット 屋台']
+            : [
+                '$queryPrefix 繁華街 居酒屋 横丁 食べ歩き',
+                '$queryPrefix 夜景 ナイトスポット 屋台',
               ];
 
       case SpotCategory.dining:
@@ -1175,6 +1386,22 @@ class GeminiOutingService {
           'shinto_shrine',
           'buddhist_temple',
         ];
+      case SpotCategory.shopping:
+        return const [
+          'shopping_mall',
+          'department_store',
+          'gift_shop',
+          'book_store',
+          'electronics_store',
+        ];
+      case SpotCategory.nightlife:
+        return const [
+          'bar',
+          'pub',
+          'night_club',
+          'restaurant',
+          'tourist_attraction',
+        ];
       default:
         return const ['tourist_attraction', 'park', 'museum'];
     }
@@ -1219,6 +1446,16 @@ class GeminiOutingService {
           '神社 寺院 仏閣',
           '八幡宮 稲荷神社 東照宮 観音 大社',
         ];
+      case SpotCategory.shopping:
+        return const [
+          'ショッピング モール お土産 アニメ',
+          '百貨店 家電量販店 雑貨',
+        ];
+      case SpotCategory.nightlife:
+        return const [
+          '繁華街 居酒屋 横丁 食べ歩き',
+          '夜景 ナイトスポット 屋台',
+        ];
       default:
         return const ['観光スポット 大きな公園 屋内遊び場 博物館'];
     }
@@ -1251,6 +1488,7 @@ class GeminiOutingService {
     SpotCategory? targetCategory,
     Set<SpotCategory>? targetCategories,
     int searchRadiusKm = defaultSearchRadiusKm,
+    bool isEnglish = false,
   }) {
     final plan = _resolvePlacesSearchPlan(
       query: query,
@@ -1261,6 +1499,7 @@ class GeminiOutingService {
       targetCategory: targetCategory,
       targetCategories: targetCategories,
       searchRadiusKm: searchRadiusKm,
+      isEnglish: isEnglish,
     );
     return (
       queryRegion: plan.queryRegion,
@@ -1318,15 +1557,16 @@ class GeminiOutingService {
     SpotCategory? targetCategory,
     Set<SpotCategory>? targetCategories,
     int searchRadiusKm = defaultSearchRadiusKm,
+    bool isEnglish = false,
   }) {
     final cleanQuery = query
-        .replaceAll(RegExp(r'[🎪🍠🍽️📸🏃♨️🏛️🌳⛩️🍔👶👦☔✨📍🚗🍎⛰️🌾🍒🍑]'), '')
+        .replaceAll(RegExp(r'[🎪🍠🍽️🍜🛍️🏮📸🏃♨️🏛️🌳⛩️🍔👶👦☔✨📍🚗🍎⛰️🌾🍒🍑]'), '')
         .trim();
     final queryRegion = _detectQueryRegion(cleanQuery);
     final resolvedExternalArea = externalArea ??
         (queryRegion != null
             ? _ExternalAreaTarget(
-                queryRegion.label,
+                isEnglish ? queryRegion.englishLabel : queryRegion.label,
                 queryRegion.centerLat,
                 queryRegion.centerLng,
               )
@@ -1363,7 +1603,8 @@ class GeminiOutingService {
               effectiveSearchCenterLat,
               effectiveSearchCenterLng,
             ).replaceAll('エリア', ''))
-        : (resolvedExternalArea?.prefName ?? effectiveRegion.label);
+        : (resolvedExternalArea?.prefName ??
+            (isEnglish ? effectiveRegion.englishLabel : effectiveRegion.label));
 
     final specificKeyword = _stripAreaAndGenreWords(cleanQuery);
     final isSpecificFoodQuery = _isSpecificFoodKeyword(specificKeyword);
@@ -1456,6 +1697,7 @@ class GeminiOutingService {
         specificKeyword: scopedKeyword,
         queryPrefix: queryPrefix,
         rawQuery: cleanQuery,
+        isEnglish: isEnglish,
       );
       for (final q in rawQueries) {
         queryTasks.add((
@@ -1518,6 +1760,7 @@ class GeminiOutingService {
     required double biasLng,
     required double radiusMeters,
     required bool applyLocationBias,
+    bool isEnglish = false,
   }) async {
     final textUri = Uri.parse('https://places.googleapis.com/v1/places:searchText');
     final nearbyUri = Uri.parse('https://places.googleapis.com/v1/places:searchNearby');
@@ -1535,7 +1778,7 @@ class GeminiOutingService {
         final reqBody = isNearby
             ? <String, dynamic>{
                 'includedTypes': task.nearbyTypes,
-                'languageCode': 'ja',
+                'languageCode': isEnglish ? 'en' : 'ja',
                 'maxResultCount': task.maxResultCount,
                 'rankPreference': task.rankByDistance ? 'DISTANCE' : 'POPULARITY',
                 'locationRestriction': {
@@ -1547,7 +1790,7 @@ class GeminiOutingService {
               }
             : <String, dynamic>{
                 'textQuery': task.textQuery,
-                'languageCode': 'ja',
+                'languageCode': isEnglish ? 'en' : 'ja',
                 'maxResultCount': task.maxResultCount,
                 if (task.rankByDistance) 'rankPreference': 'DISTANCE',
                 if (applyLocationBias)
@@ -1608,6 +1851,7 @@ class GeminiOutingService {
     SpotCategory? targetCategory,
     Set<SpotCategory>? targetCategories,
     int searchRadiusKm = defaultSearchRadiusKm,
+    bool isEnglish = false,
   }) async {
     final startLat = userLat ?? 38.3866;
     final startLng = userLng ?? 140.8712;
@@ -1622,6 +1866,7 @@ class GeminiOutingService {
       targetCategory: targetCategory,
       targetCategories: targetCategories,
       searchRadiusKm: searchRadiusKm,
+      isEnglish: isEnglish,
     );
     final effectiveCategories = plan.effectiveCategories;
     final effectiveRegion = plan.effectiveSelectedRegion;
@@ -1637,6 +1882,7 @@ class GeminiOutingService {
       biasLng: plan.biasLng,
       radiusMeters: plan.biasRadiusMeters,
       applyLocationBias: plan.applyLocationBias,
+      isEnglish: isEnglish,
     );
     final hadApiError = firstRun.hadApiError;
     final dateRangeText = formatDateRange(targetDateRange);
@@ -1667,6 +1913,23 @@ class GeminiOutingService {
         continue;
       }
 
+      final rawTypesPre = raw['types'] as List<dynamic>? ?? [];
+      final placeTypesPre = rawTypesPre.map((e) => e.toString()).toList();
+      // ツアー会社・旅行代理店オフィスを観光スポット結果から除外
+      if (placeTypesPre.contains('travel_agency') ||
+          placeTypesPre.contains('tour_agency')) {
+        continue;
+      }
+      if (isEnglish) {
+        final lowerTitle = rawTitle.toLowerCase();
+        final isTourOperator = RegExp(
+          r'\b(food\s*tours?|walking\s*tours?|tour\s*operator|tours?\s+japan|localized\s+tours?)\b',
+        ).hasMatch(lowerTitle);
+        if (isTourOperator || lowerTitle == 'tokyo localized') {
+          continue;
+        }
+      }
+
       final locMap = raw['location'] as Map<String, dynamic>?;
       final lat = (locMap?['latitude'] as num?)?.toDouble();
       final lng = (locMap?['longitude'] as num?)?.toDouble();
@@ -1682,8 +1945,11 @@ class GeminiOutingService {
       final rating = (raw['rating'] as num?)?.toDouble();
       final ratingCount = (raw['userRatingCount'] as num?)?.toInt() ?? 0;
 
-      final ratingBadge =
-          rating != null ? ' ★${rating.toStringAsFixed(1)} ($ratingCount件)' : '';
+      final ratingBadge = rating != null
+          ? (isEnglish
+              ? ' ★${rating.toStringAsFixed(1)} ($ratingCount reviews)'
+              : ' ★${rating.toStringAsFixed(1)} ($ratingCount件)')
+          : '';
       final rawAddress = (raw['formattedAddress'] as String? ?? '')
           .replaceFirst(RegExp(r'^日本、〒\d{3}-\d{4}\s*'), '')
           .replaceFirst('日本、', '');
@@ -1693,12 +1959,13 @@ class GeminiOutingService {
           resolvedExternalArea == null &&
           specificKeyword.isEmpty &&
           rawAddress.isNotEmpty) {
-        final targetPrefShort = effectiveRegion.label.substring(0, 2); // 宮城, 山形, 岩手, 福島, 秋田, 青森
-        // 他の都道府県のスポットが混入していたらスキップ（県境付近の施設は許容）
-        const allPrefs = ['宮城県', '山形県', '岩手県', '福島県', '秋田県', '青森県', '東京都', '北海道'];
-        final hasOtherPref = allPrefs.any(
-          (p) => !p.startsWith(targetPrefShort) && rawAddress.contains(p),
-        );
+        final rawLower = rawAddress.toLowerCase();
+        final hasOtherPref = TohokuRegion.values.any((r) {
+          if (r == effectiveRegion) return false;
+          if (rawAddress.contains(r.label)) return true;
+          final enName = r.englishLabel.toLowerCase();
+          return rawLower.contains(', $enName') || rawLower.contains(' $enName ');
+        });
         if (hasOtherPref) continue;
       }
 
@@ -1707,7 +1974,8 @@ class GeminiOutingService {
 
       final reviewsRaw = raw['reviews'] as List<dynamic>? ?? [];
       final reviewTexts = <String>[];
-      final formattedGoogleReviews = <String>[];
+      final preferredReviews = <String>[];
+      final fallbackReviews = <String>[];
       for (final rev in reviewsRaw) {
         if (rev is Map<String, dynamic>) {
           final textMap = rev['text'] as Map<String, dynamic>?;
@@ -1716,43 +1984,62 @@ class GeminiOutingService {
           if (t != null && t.trim().isNotEmpty) {
             final cleanRev = t.replaceAll('\n', ' ').trim();
             reviewTexts.add(cleanRev);
-            if (formattedGoogleReviews.length < 4) {
-              final shortRev = cleanRev.length > 95
-                  ? '${cleanRev.substring(0, 95)}...'
-                  : cleanRev;
-              final starPrefix = revRating != null ? '★$revRating: ' : '💬 ';
-              formattedGoogleReviews.add('$starPrefix$shortRev');
+            final shortRev = cleanRev.length > 95
+                ? '${cleanRev.substring(0, 95)}...'
+                : cleanRev;
+            final starPrefix = revRating != null ? '★$revRating: ' : '💬 ';
+            final formatted = '$starPrefix$shortRev';
+            if (revRating == null || revRating >= 3) {
+              preferredReviews.add(formatted);
+            } else {
+              fallbackReviews.add(formatted);
             }
           }
         }
       }
+      final formattedGoogleReviews = <String>[
+        ...preferredReviews,
+        ...fallbackReviews,
+      ].take(4).toList();
 
       // 駐車場オプション解析
       final parkingMap = raw['parkingOptions'] as Map<String, dynamic>?;
-      String parkingLabel = '専用駐車場・周辺駐車場あり';
+      String parkingLabel = isEnglish ? 'Parking available' : '専用駐車場・周辺駐車場あり';
       bool hasFreeParking = false;
       if (parkingMap != null) {
         final freeLot = parkingMap['freeParkingLot'] == true;
         final paidLot = parkingMap['paidParkingLot'] == true;
         if (freeLot) {
-          parkingLabel = '無料駐車場あり（Googleマップ確認済み）';
+          parkingLabel = isEnglish
+              ? 'Free parking'
+              : '無料駐車場あり（Googleマップ確認済み）';
           hasFreeParking = true;
         } else if (paidLot) {
-          parkingLabel = '有料駐車場あり（Googleマップ確認済み）';
+          parkingLabel = isEnglish
+              ? 'Paid parking'
+              : '有料駐車場あり（Googleマップ確認済み）';
         }
       }
 
       // 営業時間解析
       final hoursMap = raw['regularOpeningHours'] as Map<String, dynamic>?;
       final weekdayList = hoursMap?['weekdayDescriptions'] as List<dynamic>?;
-      String scheduleLabel = '$dateRangeText 営業';
+      String scheduleLabel =
+          isEnglish ? 'Open (check Google Maps)' : '$dateRangeText 営業';
       if (weekdayList != null && weekdayList.isNotEmpty) {
         final sat = weekdayList.firstWhere(
-          (e) => e.toString().contains('土曜日'),
+          (e) =>
+              e.toString().contains('土曜日') ||
+              e.toString().toLowerCase().contains('saturday'),
           orElse: () => '',
         );
         if (sat.toString().isNotEmpty) {
-          scheduleLabel = sat.toString().replaceAll('土曜日: ', '週末営業: ');
+          scheduleLabel = isEnglish
+              ? sat.toString().replaceFirst(
+                    RegExp(r'^Saturday:\s*', caseSensitive: false),
+                    'Weekend: ',
+                  )
+              : sat.toString().replaceAll('土曜日: ', '週末営業: ');
         }
       }
 
@@ -1780,17 +2067,35 @@ class GeminiOutingService {
       if (editorial != null && editorial.isNotEmpty) {
         points.add(editorial);
       } else {
-        points.add('${category.icon} ${category.label}として週末のお出かけに人気のスポット');
+        points.add(
+          isEnglish
+              ? '${category.localizedIcon(isEnglish: true)} Popular ${category.localizedLabel(isEnglish: true)} spot in Japan'
+              : '${category.icon} ${category.label}として週末のお出かけに人気のスポット',
+        );
       }
-      points.add('📍 エリア: $rawAddress（$parkingLabel）');
+      points.add(
+        isEnglish
+            ? '📍 Area: $rawAddress'
+            : '📍 エリア: $rawAddress（$parkingLabel）',
+      );
       if (raw['goodForChildren'] == true) {
-        points.add('✨ 子ども連れやグループでも楽しみやすいスポット');
+        points.add(
+          isEnglish
+              ? '✨ Great for families and groups'
+              : '✨ 子ども連れやグループでも楽しみやすいスポット',
+        );
       } else {
-        points.add('🕒 $scheduleLabel ｜ 周辺の観光やグルメ巡りにも好アクセス');
+        points.add(
+          isEnglish
+              ? '🕒 $scheduleLabel'
+              : '🕒 $scheduleLabel ｜ 周辺の観光やグルメ巡りにも好アクセス',
+        );
       }
 
       // アドバイス抽出
-      String tipText = 'お出かけやイベント帰りの立ち寄りスポットとしてもおすすめです。';
+      String tipText = isEnglish
+          ? 'Great stop to pair with nearby food and sightseeing.'
+          : 'お出かけやイベント帰りの立ち寄りスポットとしてもおすすめです。';
       for (final rText in reviewTexts) {
         if (rText.contains('駐車') ||
             rText.contains('混') ||
@@ -1847,7 +2152,10 @@ class GeminiOutingService {
         OutingSpot(
           id: 'google_place_$id',
           title: rawTitle,
-          subtitle: editorial ?? 'Google評価$ratingBadge！${category.label}の人気スポット',
+          subtitle: editorial ??
+              (isEnglish
+                  ? 'Google rating$ratingBadge · Popular ${category.localizedLabel(isEnglish: true)} spot'
+                  : 'Google評価$ratingBadge！${category.label}の人気スポット'),
           category: category,
           tags: tags.toList(),
           driveMinutes: driveMin,
@@ -1859,12 +2167,20 @@ class GeminiOutingService {
           address: rawAddress,
           latitude: lat,
           longitude: lng,
-          weatherText: category == SpotCategory.indoor
-              ? '🏛️ 屋内施設（雨や寒い日も快適）'
-              : (category == SpotCategory.onsen
-                  ? '♨️ 温泉・日帰り入浴（立ち寄り湯に最適）'
-                  : '☀️ お出かけスポット'),
-          sourceInfo: 'Google Places リアルタイム検索$ratingBadge',
+          weatherText: isEnglish
+              ? (category == SpotCategory.indoor
+                  ? '🏛️ Indoor spot (rainy-day friendly)'
+                  : (category == SpotCategory.onsen
+                      ? '♨️ Onsen & bathhouse'
+                      : '☀️ Sightseeing spot'))
+              : (category == SpotCategory.indoor
+                  ? '🏛️ 屋内施設（雨や寒い日も快適）'
+                  : (category == SpotCategory.onsen
+                      ? '♨️ 温泉・日帰り入浴（立ち寄り湯に最適）'
+                      : '☀️ お出かけスポット')),
+          sourceInfo: isEnglish
+              ? 'Google Places Live Search$ratingBadge'
+              : 'Google Places リアルタイム検索$ratingBadge',
           url: spotUrl,
           googleRating: rating,
           googleRatingCount: ratingCount > 0 ? ratingCount : null,
@@ -1917,6 +2233,7 @@ class GeminiOutingService {
               biasLng: plan.biasLng,
               radiusMeters: expandedKm * 1000.0,
               applyLocationBias: plan.applyLocationBias,
+              isEnglish: isEnglish,
             );
             appendEntries(extraRun.entries);
             expandedList = liveSpots.where((s) {
@@ -1988,22 +2305,47 @@ class GeminiOutingService {
         ..clear()
         ..addAll(sorted);
     } else {
-      aggregatedSpots.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
+      final sorted = sortSpotsForRegionTab(
+        aggregatedSpots,
+        region: effectiveRegion,
+      );
+      final deduped = (isEnglish && specificKeyword.isEmpty)
+          ? deduplicateChainSpots(sorted)
+          : sorted;
+      aggregatedSpots
+        ..clear()
+        ..addAll(deduped);
     }
 
-    final genreLabel = plan.isSpecificFoodQuery
-        ? '「$query」'
-        : (effectiveCategories.isNotEmpty
-            ? effectiveCategories.map((c) => c.label).join('・')
-            : (query.isEmpty ? 'おすすめスポット' : '「$query」'));
+    final genreLabel = isEnglish
+        ? (plan.isSpecificFoodQuery
+            ? '"$query"'
+            : (effectiveCategories.isNotEmpty
+                ? effectiveCategories
+                    .map((c) => c.localizedLabel(isEnglish: true))
+                    .join(', ')
+                : (query.isEmpty ? 'recommended' : '"$query"')))
+        : (plan.isSpecificFoodQuery
+            ? '「$query」'
+            : (effectiveCategories.isNotEmpty
+                ? effectiveCategories.map((c) => c.label).join('・')
+                : (query.isEmpty ? 'おすすめスポット' : '「$query」')));
     return AiSearchResult(
-      aiSummaryComment: usedFarKeywordFallback
-          ? '📍 【「$query」周辺】の【$genreLabel】を ${aggregatedSpots.length}件 取得しました！'
-          : (expandedFallbackKm != null
-              ? '📍 指定の半径${plan.effectiveRadiusKm}km圏内はスポットが少なかったため、周辺 ${expandedFallbackKm}km まで広げて【$genreLabel】を ${aggregatedSpots.length}件 取得しました！'
-              : (isMapSearch
-                  ? '🗺️ 地図の表示エリア（${plan.areaName}・半径${plan.effectiveRadiusKm}km以内）にある【$genreLabel】を ${aggregatedSpots.length}件 取得しました！ピンをタップして「❤️」で登録できます。'
-                  : '📍 【${plan.areaName}】の【$genreLabel】を ${aggregatedSpots.length}件 取得しました！')),
+      aiSummaryComment: isEnglish
+          ? (usedFarKeywordFallback
+              ? '📍 Found ${aggregatedSpots.length} $genreLabel spots near "$query"!'
+              : (expandedFallbackKm != null
+                  ? '📍 Expanded radius to ${expandedFallbackKm}km and found ${aggregatedSpots.length} $genreLabel spots!'
+                  : (isMapSearch
+                      ? '🗺️ Found ${aggregatedSpots.length} $genreLabel spots on this map (within ${plan.effectiveRadiusKm}km)!'
+                      : '📍 Found ${aggregatedSpots.length} $genreLabel spots in ${plan.areaName}!')))
+          : (usedFarKeywordFallback
+              ? '📍 【「$query」周辺】の【$genreLabel】を ${aggregatedSpots.length}件 取得しました！'
+              : (expandedFallbackKm != null
+                  ? '📍 指定の半径${plan.effectiveRadiusKm}km圏内はスポットが少なかったため、周辺 ${expandedFallbackKm}km まで広げて【$genreLabel】を ${aggregatedSpots.length}件 取得しました！'
+                  : (isMapSearch
+                      ? '🗺️ 地図の表示エリア（${plan.areaName}・半径${plan.effectiveRadiusKm}km以内）にある【$genreLabel】を ${aggregatedSpots.length}件 取得しました！ピンをタップして「❤️」で登録できます。'
+                      : '📍 【${plan.areaName}】の【$genreLabel】を ${aggregatedSpots.length}件 取得しました！'))),
       spots: aggregatedSpots,
       isLiveAi: true,
     );
@@ -2402,6 +2744,14 @@ $candidateListText
       if (placeTypes.any(sightseeingTypes.contains)) {
         return SpotCategory.sightseeing;
       }
+      final titleLower = title.toLowerCase();
+      if (placeTypes.contains('observation_deck') ||
+          title.contains('展望') ||
+          title.contains('タワー') ||
+          titleLower.contains('observation') ||
+          titleLower.contains('observatory')) {
+        return SpotCategory.tourism;
+      }
       if (placeTypes.any(indoorTypes.contains)) {
         return SpotCategory.indoor;
       }
@@ -2609,6 +2959,7 @@ $candidateListText
   static TripPlan buildDayDrivePlanFromSpot({
     required OutingSpot mainSpot,
     required List<OutingSpot> regionalSpots,
+    bool isEnglish = false,
   }) {
     final isDiningMain = mainSpot.category == SpotCategory.dining ||
         mainSpot.category == SpotCategory.gourmet;
@@ -2650,138 +3001,272 @@ $candidateListText
         activityEntries.length > 1 ? activityEntries[1] : null;
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final items = isDiningMain
-        ? <TripScheduleItem>[
-            TripScheduleItem(
-              id: 'drive_${nowMs}_1',
-              dayNumber: 1,
-              timeText: '09:30',
-              title: firstActivityEntry != null
-                  ? '自宅を出発 ➔ ${firstActivityEntry.key.title}へ（${firstActivityEntry.key.driveTimeLabel}）'
-                  : '自宅を出発 ➔ ${mainSpot.title}周辺へ（${mainSpot.driveTimeLabel}）',
-              type: TripItemType.car,
-              location: firstActivityEntry?.key.address ?? mainSpot.address,
-              memo:
-                  '駐車場: ${firstActivityEntry?.key.parkingInfo ?? mainSpot.parkingInfo}',
-            ),
-            TripScheduleItem(
-              id: 'drive_${nowMs}_2',
-              dayNumber: 1,
-              timeText: '10:30',
-              title: firstActivityEntry != null
-                  ? '午前の遊び・観光：${firstActivityEntry.key.title}'
-                  : '${mainSpot.address}周辺の観光地・公園で散策',
-              type: TripItemType.sightseeing,
-              location:
-                  firstActivityEntry?.key.address ?? '${mainSpot.address}周辺',
-              memo: firstActivityEntry != null
-                  ? '${firstActivityEntry.key.subtitle}（ランチ候補から約${firstActivityEntry.value.toStringAsFixed(1)}km）'
-                  : 'ランチ前に周辺の観光地や公園・屋内スポットを楽しもう🚗',
-              url: firstActivityEntry?.key.url ?? '',
-            ),
-            TripScheduleItem(
-              id: 'drive_${nowMs}_3',
-              dayNumber: 1,
-              timeText: '12:30',
-              title: 'ランチ：${mainSpot.title}',
-              type: TripItemType.food,
-              location: mainSpot.address,
-              memo: mainSpot.recommendPoints.isNotEmpty
-                  ? mainSpot.recommendPoints.first
-                  : mainSpot.subtitle,
-              url: mainSpot.url,
-            ),
-            TripScheduleItem(
-              id: 'drive_${nowMs}_4',
-              dayNumber: 1,
-              timeText: '14:30',
-              title: secondActivityEntry != null
-                  ? '午後の立ち寄り：${secondActivityEntry.key.title}'
-                  : '${mainSpot.address}周辺の公園・屋内スポットへ立ち寄り',
-              type: TripItemType.sightseeing,
-              location:
-                  secondActivityEntry?.key.address ?? '${mainSpot.address}周辺',
-              memo: secondActivityEntry != null
-                  ? '${secondActivityEntry.key.subtitle}（食後の立ち寄りに約${secondActivityEntry.value.toStringAsFixed(1)}km）'
-                  : '食後は近くの公園や屋内スポット・観光名所でリフレッシュ🌳',
-              url: secondActivityEntry?.key.url ?? '',
-            ),
-            TripScheduleItem(
-              id: 'drive_${nowMs}_5',
-              dayNumber: 1,
-              timeText: '16:30',
-              title: 'お土産を買って帰路へ ➔ 自宅着',
-              type: TripItemType.car,
-              location: '帰路ドライブ',
-              memo: '安全運転で帰宅🏠',
-            ),
-          ]
-        : <TripScheduleItem>[
-            TripScheduleItem(
-              id: 'drive_${nowMs}_1',
-              dayNumber: 1,
-              timeText: '09:30',
-              title: '自宅を出発 ➔ ${mainSpot.title}へ（${mainSpot.driveTimeLabel}）',
-              type: TripItemType.car,
-              location: mainSpot.address,
-              memo: '駐車場: ${mainSpot.parkingInfo}',
-            ),
-            TripScheduleItem(
-              id: 'drive_${nowMs}_2',
-              dayNumber: 1,
-              timeText: '10:30',
-              title: '${mainSpot.title} を家族で満喫！',
-              type: TripItemType.sightseeing,
-              location: mainSpot.address,
-              memo: mainSpot.recommendPoints.isNotEmpty
-                  ? mainSpot.recommendPoints.first
-                  : mainSpot.subtitle,
-              url: mainSpot.url,
-            ),
-            TripScheduleItem(
-              id: 'drive_${nowMs}_3',
-              dayNumber: 1,
-              timeText: '12:30',
-              title: nearestLunch != null
-                  ? 'ランチ：${nearestLunch.title}'
-                  : '${mainSpot.address}周辺のご当地グルメ・食事処でランチ',
-              type: TripItemType.food,
-              location: nearestLunch?.address ?? '${mainSpot.address}周辺',
-              memo: nearestLunch != null
-                  ? '${nearestLunch.subtitle}（メイン会場から約${minLunchDist.toStringAsFixed(1)}km）'
-                  : '名物グルメや道の駅で楽しいお昼ごはん🍽️',
-              url: nearestLunch?.url ?? '',
-            ),
-            TripScheduleItem(
-              id: 'drive_${nowMs}_4',
-              dayNumber: 1,
-              timeText: '14:30',
-              title: firstActivityEntry != null
-                  ? '午後の立ち寄り：${firstActivityEntry.key.title}'
-                  : '${mainSpot.address}周辺の公園・観光スポットへ立ち寄り',
-              type: TripItemType.sightseeing,
-              location:
-                  firstActivityEntry?.key.address ?? '${mainSpot.address}周辺',
-              memo: firstActivityEntry != null
-                  ? '${firstActivityEntry.key.subtitle}（会場から約${firstActivityEntry.value.toStringAsFixed(1)}km）'
-                  : 'ランチ後は周辺の公園・屋内スポットや観光名所へ立ち寄り🚗',
-              url: firstActivityEntry?.key.url ?? '',
-            ),
-            TripScheduleItem(
-              id: 'drive_${nowMs}_5',
-              dayNumber: 1,
-              timeText: '16:30',
-              title: 'お土産を買って帰路へ ➔ 自宅着',
-              type: TripItemType.car,
-              location: '帰路ドライブ',
-              memo: '安全運転で帰宅🏠',
-            ),
-          ];
+    final List<TripScheduleItem> items;
+    if (isEnglish) {
+      items = isDiningMain
+          ? <TripScheduleItem>[
+              TripScheduleItem(
+                id: 'drive_${nowMs}_1',
+                dayNumber: 1,
+                timeText: '09:30',
+                title: firstActivityEntry != null
+                    ? 'Depart for ${firstActivityEntry.key.title} (${firstActivityEntry.key.transitOrWalkLabel})'
+                    : 'Depart for ${mainSpot.title} area (${mainSpot.transitOrWalkLabel})',
+                type: TripItemType.train,
+                location: firstActivityEntry?.key.address ?? mainSpot.address,
+                memo: 'Morning sightseeing before lunch',
+              ),
+              TripScheduleItem(
+                id: 'drive_${nowMs}_2',
+                dayNumber: 1,
+                timeText: '10:30',
+                title: firstActivityEntry != null
+                    ? 'Explore ${firstActivityEntry.key.title}'
+                    : 'Stroll around ${mainSpot.title}',
+                type: TripItemType.sightseeing,
+                location:
+                    firstActivityEntry?.key.address ?? mainSpot.address,
+                memo: firstActivityEntry != null
+                    ? '${firstActivityEntry.key.subtitle} (~${firstActivityEntry.value.toStringAsFixed(1)} km away)'
+                    : 'Explore nearby sights before lunch!',
+                url: firstActivityEntry?.key.url ?? '',
+              ),
+              TripScheduleItem(
+                id: 'drive_${nowMs}_3',
+                dayNumber: 1,
+                timeText: '12:30',
+                title: 'Lunch: ${mainSpot.title}',
+                type: TripItemType.food,
+                location: mainSpot.address,
+                memo: mainSpot.recommendPoints.isNotEmpty
+                    ? mainSpot.recommendPoints.first
+                    : mainSpot.subtitle,
+                url: mainSpot.url,
+              ),
+              TripScheduleItem(
+                id: 'drive_${nowMs}_4',
+                dayNumber: 1,
+                timeText: '14:30',
+                title: secondActivityEntry != null
+                    ? 'Afternoon stop: ${secondActivityEntry.key.title}'
+                    : 'Explore nearby sights & shops',
+                type: TripItemType.sightseeing,
+                location:
+                    secondActivityEntry?.key.address ?? mainSpot.address,
+                memo: secondActivityEntry != null
+                    ? '${secondActivityEntry.key.subtitle} (~${secondActivityEntry.value.toStringAsFixed(1)} km away)'
+                    : 'Relax and explore nearby attractions.',
+                url: secondActivityEntry?.key.url ?? '',
+              ),
+              TripScheduleItem(
+                id: 'drive_${nowMs}_5',
+                dayNumber: 1,
+                timeText: '16:30',
+                title: 'Souvenirs & Return to Hotel',
+                type: TripItemType.train,
+                location: 'Return transit',
+                memo: 'Grab souvenirs on the way back!',
+              ),
+            ]
+          : <TripScheduleItem>[
+              TripScheduleItem(
+                id: 'drive_${nowMs}_1',
+                dayNumber: 1,
+                timeText: '09:30',
+                title: 'Depart for ${mainSpot.title} (${mainSpot.transitOrWalkLabel})',
+                type: TripItemType.train,
+                location: mainSpot.address,
+                memo: 'Head out via transit or walk',
+              ),
+              TripScheduleItem(
+                id: 'drive_${nowMs}_2',
+                dayNumber: 1,
+                timeText: '10:30',
+                title: 'Explore ${mainSpot.title}',
+                type: TripItemType.sightseeing,
+                location: mainSpot.address,
+                memo: mainSpot.recommendPoints.isNotEmpty
+                    ? mainSpot.recommendPoints.first
+                    : mainSpot.subtitle,
+                url: mainSpot.url,
+              ),
+              TripScheduleItem(
+                id: 'drive_${nowMs}_3',
+                dayNumber: 1,
+                timeText: '12:30',
+                title: nearestLunch != null
+                    ? 'Lunch: ${nearestLunch.title}'
+                    : 'Local Lunch near ${mainSpot.title}',
+                type: TripItemType.food,
+                location: nearestLunch?.address ?? mainSpot.address,
+                memo: nearestLunch != null
+                    ? '${nearestLunch.subtitle} (~${minLunchDist.toStringAsFixed(1)} km from main spot)'
+                    : 'Enjoy local food nearby!',
+                url: nearestLunch?.url ?? '',
+              ),
+              TripScheduleItem(
+                id: 'drive_${nowMs}_4',
+                dayNumber: 1,
+                timeText: '14:30',
+                title: firstActivityEntry != null
+                    ? 'Afternoon stop: ${firstActivityEntry.key.title}'
+                    : 'Explore nearby parks & sights',
+                type: TripItemType.sightseeing,
+                location:
+                    firstActivityEntry?.key.address ?? mainSpot.address,
+                memo: firstActivityEntry != null
+                    ? '${firstActivityEntry.key.subtitle} (~${firstActivityEntry.value.toStringAsFixed(1)} km away)'
+                    : 'Check out nearby sightseeing spots or cafes.',
+                url: firstActivityEntry?.key.url ?? '',
+              ),
+              TripScheduleItem(
+                id: 'drive_${nowMs}_5',
+                dayNumber: 1,
+                timeText: '16:30',
+                title: 'Souvenirs & Return to Hotel',
+                type: TripItemType.train,
+                location: 'Return transit',
+                memo: 'Have a great evening!',
+              ),
+            ];
+    } else {
+      items = isDiningMain
+          ? <TripScheduleItem>[
+              TripScheduleItem(
+                id: 'drive_${nowMs}_1',
+                dayNumber: 1,
+                timeText: '09:30',
+                title: firstActivityEntry != null
+                    ? '自宅を出発 ➔ ${firstActivityEntry.key.title}へ（${firstActivityEntry.key.driveTimeLabel}）'
+                    : '自宅を出発 ➔ ${mainSpot.title}周辺へ（${mainSpot.driveTimeLabel}）',
+                type: TripItemType.car,
+                location: firstActivityEntry?.key.address ?? mainSpot.address,
+                memo:
+                    '駐車場: ${firstActivityEntry?.key.parkingInfo ?? mainSpot.parkingInfo}',
+              ),
+              TripScheduleItem(
+                id: 'drive_${nowMs}_2',
+                dayNumber: 1,
+                timeText: '10:30',
+                title: firstActivityEntry != null
+                    ? '午前の遊び・観光：${firstActivityEntry.key.title}'
+                    : '${mainSpot.address}周辺の観光地・公園で散策',
+                type: TripItemType.sightseeing,
+                location:
+                    firstActivityEntry?.key.address ?? '${mainSpot.address}周辺',
+                memo: firstActivityEntry != null
+                    ? '${firstActivityEntry.key.subtitle}（ランチ候補から約${firstActivityEntry.value.toStringAsFixed(1)}km）'
+                    : 'ランチ前に周辺の観光地や公園・屋内スポットを楽しもう🚗',
+                url: firstActivityEntry?.key.url ?? '',
+              ),
+              TripScheduleItem(
+                id: 'drive_${nowMs}_3',
+                dayNumber: 1,
+                timeText: '12:30',
+                title: 'ランチ：${mainSpot.title}',
+                type: TripItemType.food,
+                location: mainSpot.address,
+                memo: mainSpot.recommendPoints.isNotEmpty
+                    ? mainSpot.recommendPoints.first
+                    : mainSpot.subtitle,
+                url: mainSpot.url,
+              ),
+              TripScheduleItem(
+                id: 'drive_${nowMs}_4',
+                dayNumber: 1,
+                timeText: '14:30',
+                title: secondActivityEntry != null
+                    ? '午後の立ち寄り：${secondActivityEntry.key.title}'
+                    : '${mainSpot.address}周辺の公園・屋内スポットへ立ち寄り',
+                type: TripItemType.sightseeing,
+                location:
+                    secondActivityEntry?.key.address ?? '${mainSpot.address}周辺',
+                memo: secondActivityEntry != null
+                    ? '${secondActivityEntry.key.subtitle}（食後の立ち寄りに約${secondActivityEntry.value.toStringAsFixed(1)}km）'
+                    : '食後は近くの公園や屋内スポット・観光名所でリフレッシュ🌳',
+                url: secondActivityEntry?.key.url ?? '',
+              ),
+              TripScheduleItem(
+                id: 'drive_${nowMs}_5',
+                dayNumber: 1,
+                timeText: '16:30',
+                title: 'お土産を買って帰路へ ➔ 自宅着',
+                type: TripItemType.car,
+                location: '帰路ドライブ',
+                memo: '安全運転で帰宅🏠',
+              ),
+            ]
+          : <TripScheduleItem>[
+              TripScheduleItem(
+                id: 'drive_${nowMs}_1',
+                dayNumber: 1,
+                timeText: '09:30',
+                title: '自宅を出発 ➔ ${mainSpot.title}へ（${mainSpot.driveTimeLabel}）',
+                type: TripItemType.car,
+                location: mainSpot.address,
+                memo: '駐車場: ${mainSpot.parkingInfo}',
+              ),
+              TripScheduleItem(
+                id: 'drive_${nowMs}_2',
+                dayNumber: 1,
+                timeText: '10:30',
+                title: '${mainSpot.title} を家族で満喫！',
+                type: TripItemType.sightseeing,
+                location: mainSpot.address,
+                memo: mainSpot.recommendPoints.isNotEmpty
+                    ? mainSpot.recommendPoints.first
+                    : mainSpot.subtitle,
+                url: mainSpot.url,
+              ),
+              TripScheduleItem(
+                id: 'drive_${nowMs}_3',
+                dayNumber: 1,
+                timeText: '12:30',
+                title: nearestLunch != null
+                    ? 'ランチ：${nearestLunch.title}'
+                    : '${mainSpot.address}周辺のご当地グルメ・食事処でランチ',
+                type: TripItemType.food,
+                location: nearestLunch?.address ?? '${mainSpot.address}周辺',
+                memo: nearestLunch != null
+                    ? '${nearestLunch.subtitle}（メイン会場から約${minLunchDist.toStringAsFixed(1)}km）'
+                    : '名物グルメや道の駅で楽しいお昼ごはん🍽️',
+                url: nearestLunch?.url ?? '',
+              ),
+              TripScheduleItem(
+                id: 'drive_${nowMs}_4',
+                dayNumber: 1,
+                timeText: '14:30',
+                title: firstActivityEntry != null
+                    ? '午後の立ち寄り：${firstActivityEntry.key.title}'
+                    : '${mainSpot.address}周辺の公園・観光スポットへ立ち寄り',
+                type: TripItemType.sightseeing,
+                location:
+                    firstActivityEntry?.key.address ?? '${mainSpot.address}周辺',
+                memo: firstActivityEntry != null
+                    ? '${firstActivityEntry.key.subtitle}（会場から約${firstActivityEntry.value.toStringAsFixed(1)}km）'
+                    : 'ランチ後は周辺の公園・屋内スポットや観光名所へ立ち寄り🚗',
+                url: firstActivityEntry?.key.url ?? '',
+              ),
+              TripScheduleItem(
+                id: 'drive_${nowMs}_5',
+                dayNumber: 1,
+                timeText: '16:30',
+                title: 'お土産を買って帰路へ ➔ 自宅着',
+                type: TripItemType.car,
+                location: '帰路ドライブ',
+                memo: '安全運転で帰宅🏠',
+              ),
+            ];
+    }
 
     return TripPlan(
       id: 'trip_drive_$nowMs',
-      title: '🚗 ${mainSpot.title} 1日満喫コース',
-      subtitle: '移動時間・周辺ランチ・立ち寄りスポットつきの1日モデルスケジュール',
+      title: isEnglish
+          ? '📍 ${mainSpot.title} 1-Day Plan'
+          : '🚗 ${mainSpot.title} 1日満喫コース',
+      subtitle: isEnglish
+          ? 'Sample 1-day itinerary with nearby food & sightseeing'
+          : '移動時間・周辺ランチ・立ち寄りスポットつきの1日モデルスケジュール',
       totalDays: 1,
       items: items,
       updatedAtMs: nowMs,
@@ -2792,15 +3277,40 @@ $candidateListText
   static Future<TripPlan> generateCustomTripPlanWithAi({
     required String destinationAndTheme,
     required int totalDays,
+    bool isEnglish = false,
   }) async {
     final cleanTheme = destinationAndTheme.trim().isEmpty
-        ? '大阪・名古屋 家族旅行'
+        ? (isEnglish ? 'Tokyo & Kyoto Trip' : '大阪・名古屋 家族旅行')
         : destinationAndTheme.trim();
     final days = totalDays.clamp(1, 5);
     final apiKey = _effectiveGeminiApiKey;
 
     if (apiKey.isNotEmpty && apiKey != 'YOUR_GEMINI_API_KEY') {
-      final prompt = '''
+      final prompt = isEnglish
+          ? '''
+You are a Japan travel planner AI for international visitors.
+Create a realistic, enjoyable day-by-day itinerary in English based on the following request:
+
+- Destination & Theme: $cleanTheme
+- Duration: $days days (Day 1 to Day $days)
+
+Output ONLY valid JSON (no markdown code blocks):
+{
+  "title": "Trip title with emoji (e.g. 🗼 Tokyo & Kyoto 3-Day Plan)",
+  "subtitle": "Short catchy summary",
+  "items": [
+    {
+      "dayNumber": 1,
+      "timeText": "09:30",
+      "title": "Activity title",
+      "type": "shinkansen or flight, train, car, sightseeing, food, hotel, shopping",
+      "location": "Place or station name",
+      "memo": "Helpful tip for travelers"
+    }
+  ]
+}
+'''
+          : '''
 あなたは小学生の子どもがいるご夫婦・家族向けの旅行プランナーAIです。
 以下の条件で、家族みんなが楽しめて無理のない「旅のしおり（タイムスケジュール）」を作成してください。
 
@@ -2913,7 +3423,7 @@ $candidateListText
       }
     }
 
-    if (cleanTheme.contains('大阪') || cleanTheme.contains('名古屋')) {
+    if (!isEnglish && (cleanTheme.contains('大阪') || cleanTheme.contains('名古屋'))) {
       final starter = TripPlan.createOsakaNagoyaStarter();
       return starter.copyWith(
         id: 'trip_${DateTime.now().millisecondsSinceEpoch}',
@@ -2925,50 +3435,99 @@ $candidateListText
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final fallbackItems = <TripScheduleItem>[];
     for (int d = 1; d <= days; d++) {
-      fallbackItems.addAll([
-        TripScheduleItem(
-          id: 'fb_${nowMs}_${d}_1',
-          dayNumber: d,
-          timeText: '09:30',
-          title: d == 1 ? '出発 ➔ $cleanTheme エリアへ移動' : '$cleanTheme Day $d スタート！',
-          type: d == 1 ? TripItemType.shinkansen : TripItemType.car,
-          location: cleanTheme,
-          memo: '家族みんなで楽しい1日にしよう！',
-        ),
-        TripScheduleItem(
-          id: 'fb_${nowMs}_${d}_2',
-          dayNumber: d,
-          timeText: '11:00',
-          title: '$cleanTheme メイン観光・体験スポット',
-          type: TripItemType.sightseeing,
-          location: cleanTheme,
-          memo: '小学生も大人もワクワクするメインスポット🎡',
-        ),
-        TripScheduleItem(
-          id: 'fb_${nowMs}_${d}_3',
-          dayNumber: d,
-          timeText: '12:30',
-          title: '$cleanTheme 名物グルメ・ランチ',
-          type: TripItemType.food,
-          location: cleanTheme,
-          memo: '地元で人気のご当地グルメを堪能🍽️',
-        ),
-        TripScheduleItem(
-          id: 'fb_${nowMs}_${d}_4',
-          dayNumber: d,
-          timeText: d == days ? '16:00' : '17:30',
-          title: d == days ? 'お土産選び ➔ 帰路へ' : 'ホテル・温泉にチェックイン＆夕食',
-          type: d == days ? TripItemType.shopping : TripItemType.hotel,
-          location: cleanTheme,
-          memo: d == days ? '思い出とお土産をたくさん持って帰宅🏠' : 'ゆっくり休んで疲れを癒やす♨️',
-        ),
-      ]);
+      if (isEnglish) {
+        fallbackItems.addAll([
+          TripScheduleItem(
+            id: 'fb_${nowMs}_${d}_1',
+            dayNumber: d,
+            timeText: '09:30',
+            title: d == 1 ? 'Travel to $cleanTheme' : 'Day $d Start — $cleanTheme',
+            type: d == 1 ? TripItemType.shinkansen : TripItemType.train,
+            location: cleanTheme,
+            memo: 'Grab an IC card or JR Pass before heading out!',
+          ),
+          TripScheduleItem(
+            id: 'fb_${nowMs}_${d}_2',
+            dayNumber: d,
+            timeText: '11:00',
+            title: 'Main Sightseeing in $cleanTheme',
+            type: TripItemType.sightseeing,
+            location: cleanTheme,
+            memo: 'Visit the top landmark or cultural highlight.',
+          ),
+          TripScheduleItem(
+            id: 'fb_${nowMs}_${d}_3',
+            dayNumber: d,
+            timeText: '12:30',
+            title: 'Local Food & Lunch',
+            type: TripItemType.food,
+            location: cleanTheme,
+            memo: 'Try local ramen, sushi, or regional specialties.',
+          ),
+          TripScheduleItem(
+            id: 'fb_${nowMs}_${d}_4',
+            dayNumber: d,
+            timeText: d == days ? '16:00' : '17:30',
+            title: d == days
+                ? 'Souvenir Shopping & Return'
+                : 'Hotel / Onsen Check-in & Dinner',
+            type: d == days ? TripItemType.shopping : TripItemType.hotel,
+            location: cleanTheme,
+            memo: d == days
+                ? 'Pick up tax-free souvenirs before heading back.'
+                : 'Unwind and enjoy dinner near your stay.',
+          ),
+        ]);
+      } else {
+        fallbackItems.addAll([
+          TripScheduleItem(
+            id: 'fb_${nowMs}_${d}_1',
+            dayNumber: d,
+            timeText: '09:30',
+            title: d == 1 ? '出発 ➔ $cleanTheme エリアへ移動' : '$cleanTheme Day $d スタート！',
+            type: d == 1 ? TripItemType.shinkansen : TripItemType.car,
+            location: cleanTheme,
+            memo: '家族みんなで楽しい1日にしよう！',
+          ),
+          TripScheduleItem(
+            id: 'fb_${nowMs}_${d}_2',
+            dayNumber: d,
+            timeText: '11:00',
+            title: '$cleanTheme メイン観光・体験スポット',
+            type: TripItemType.sightseeing,
+            location: cleanTheme,
+            memo: '小学生も大人もワクワクするメインスポット🎡',
+          ),
+          TripScheduleItem(
+            id: 'fb_${nowMs}_${d}_3',
+            dayNumber: d,
+            timeText: '12:30',
+            title: '$cleanTheme 名物グルメ・ランチ',
+            type: TripItemType.food,
+            location: cleanTheme,
+            memo: '地元で人気のご当地グルメを堪能🍽️',
+          ),
+          TripScheduleItem(
+            id: 'fb_${nowMs}_${d}_4',
+            dayNumber: d,
+            timeText: d == days ? '16:00' : '17:30',
+            title: d == days ? 'お土産選び ➔ 帰路へ' : 'ホテル・温泉にチェックイン＆夕食',
+            type: d == days ? TripItemType.shopping : TripItemType.hotel,
+            location: cleanTheme,
+            memo: d == days ? '思い出とお土産をたくさん持って帰宅🏠' : 'ゆっくり休んで疲れを癒やす♨️',
+          ),
+        ]);
+      }
     }
 
     return TripPlan(
       id: 'trip_custom_$nowMs',
-      title: '✈️ $cleanTheme（$days日間）',
-      subtitle: '自由に予定を追加・編集できる家族のしおり',
+      title: isEnglish
+          ? '✈️ $cleanTheme ($days ${days == 1 ? "Day" : "Days"})'
+          : '✈️ $cleanTheme（$days日間）',
+      subtitle: isEnglish
+          ? 'Customizable Japan travel itinerary'
+          : '自由に予定を追加・編集できる家族のしおり',
       totalDays: days,
       items: fallbackItems,
       updatedAtMs: nowMs,

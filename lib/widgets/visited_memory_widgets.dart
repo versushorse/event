@@ -169,12 +169,14 @@ class VisitedPhotoGallery extends StatelessWidget {
   final List<String> photos;
   final String? spotTitle;
   final VoidCallback? onAddPhotoTap;
+  final bool isEnglish;
 
   const VisitedPhotoGallery({
     super.key,
     required this.photos,
     this.spotTitle,
     this.onAddPhotoTap,
+    this.isEnglish = false,
   });
 
   @override
@@ -258,7 +260,9 @@ class VisitedPhotoGallery extends StatelessWidget {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        photos.isEmpty ? '写真を追加' : 'さらに追加',
+                        isEnglish
+                            ? (photos.isEmpty ? 'Add Photo' : 'Add More')
+                            : (photos.isEmpty ? '写真を追加' : 'さらに追加'),
                         style: TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.bold,
@@ -280,11 +284,13 @@ class VisitedPhotoGallery extends StatelessWidget {
 class VisitedMemoryBox extends StatelessWidget {
   final OutingSpot spot;
   final VoidCallback? onEditTap;
+  final bool isEnglish;
 
   const VisitedMemoryBox({
     super.key,
     required this.spot,
     this.onEditTap,
+    this.isEnglish = false,
   });
 
   @override
@@ -308,9 +314,13 @@ class VisitedMemoryBox extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  spot.visitedMemory.isEmpty
-                      ? 'お出かけ達成！（${spot.visitedDate} / ${"★" * spot.visitedRating}）'
-                      : '思い出（${spot.visitedDate}）: ${spot.visitedMemory}',
+                  isEnglish
+                      ? (spot.visitedMemory.isEmpty
+                          ? 'Visited! (${spot.visitedDate} / ${"★" * spot.visitedRating})'
+                          : 'Memory (${spot.visitedDate}): ${spot.visitedMemory}')
+                      : (spot.visitedMemory.isEmpty
+                          ? 'お出かけ達成！（${spot.visitedDate} / ${"★" * spot.visitedRating}）'
+                          : '思い出（${spot.visitedDate}）: ${spot.visitedMemory}'),
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
@@ -321,7 +331,7 @@ class VisitedMemoryBox extends StatelessWidget {
               if (onEditTap != null)
                 TextButton(
                   onPressed: onEditTap,
-                  child: const Text('編集'),
+                  child: Text(isEnglish ? 'Edit' : '編集'),
                 ),
             ],
           ),
@@ -331,6 +341,7 @@ class VisitedMemoryBox extends StatelessWidget {
               photos: spot.visitedPhotos,
               spotTitle: spot.title,
               onAddPhotoTap: onEditTap,
+              isEnglish: isEnglish,
             ),
           ],
         ],
@@ -345,6 +356,7 @@ void showVisitedStampEditorDialog({
   required OutingSpot spot,
   required ValueChanged<OutingSpot> onSave,
   ImagePicker? imagePicker,
+  bool isEnglish = false,
 }) {
   final now = DateTime.now();
   final defaultDate = spot.visitedDate.isNotEmpty
@@ -386,7 +398,9 @@ void showVisitedStampEditorDialog({
     setDialogState(() {
       isPickingPhoto = false;
       photoWarning = skippedTooLarge > 0
-          ? '※サイズが大きすぎる画像（480KB超）は自動保護のためスキップされました'
+          ? (isEnglish
+              ? '* Images over 480KB were skipped automatically.'
+              : '※サイズが大きすぎる画像（480KB超）は自動保護のためスキップされました')
           : null;
     });
   }
@@ -409,7 +423,9 @@ void showVisitedStampEditorDialog({
     } catch (_) {
       setDialogState(() {
         isPickingPhoto = false;
-        photoWarning = 'アルバムから写真を読み込めませんでした';
+        photoWarning = isEnglish
+            ? 'Could not load photos from gallery.'
+            : 'アルバムから写真を読み込めませんでした';
       });
     }
   }
@@ -433,7 +449,9 @@ void showVisitedStampEditorDialog({
     } catch (_) {
       setDialogState(() {
         isPickingPhoto = false;
-        photoWarning = 'カメラを起動できませんでした';
+        photoWarning = isEnglish
+            ? 'Could not open camera.'
+            : 'カメラを起動できませんでした';
       });
     }
   }
@@ -444,7 +462,11 @@ void showVisitedStampEditorDialog({
       return StatefulBuilder(
         builder: (context, setDialogState) {
           return AlertDialog(
-            title: Text('💮「${spot.title}」行ったよ記録'),
+            title: Text(
+              isEnglish
+                  ? '💮 "${spot.title}" Visit Log'
+                  : '💮「${spot.title}」行ったよ記録',
+            ),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -452,20 +474,22 @@ void showVisitedStampEditorDialog({
                 children: [
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('💮 行ったよ！スタンプを押す',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    title: Text(
+                      isEnglish ? '💮 Mark as Visited' : '💮 行ったよ！スタンプを押す',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     value: isVisited,
                     onChanged: (v) => setDialogState(() => isVisited = v),
                   ),
                   TextField(
                     controller: dateCtrl,
                     decoration: InputDecoration(
-                      labelText: 'お出かけした日',
-                      hintText: '例: 2026/11/08',
+                      labelText: isEnglish ? 'Visit Date' : 'お出かけした日',
+                      hintText: isEnglish ? 'e.g. 2026/11/08' : '例: 2026/11/08',
                       border: const OutlineInputBorder(),
                       isDense: true,
                       suffixIcon: IconButton(
-                        tooltip: 'カレンダーから選ぶ',
+                        tooltip: isEnglish ? 'Pick from calendar' : 'カレンダーから選ぶ',
                         icon: const Icon(Icons.calendar_today, size: 18),
                         onPressed: () async {
                           final pickedDate = await showDatePicker(
@@ -483,8 +507,10 @@ void showVisitedStampEditorDialog({
                     ),
                   ),
                   const SizedBox(height: 10),
-                  const Text('家族の満足度:',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  Text(
+                    isEnglish ? 'Rating:' : '家族の満足度:',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: List.generate(5, (idx) {
@@ -502,25 +528,33 @@ void showVisitedStampEditorDialog({
                   TextField(
                     controller: memoryCtrl,
                     maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: '思い出ひとことメモ（任意）',
-                      hintText: '例: 子どもがすごく楽しそうだった！また来年も行きたい',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: isEnglish
+                          ? 'Memory Note (optional)'
+                          : '思い出ひとことメモ（任意）',
+                      hintText: isEnglish
+                          ? 'e.g. Amazing ramen! Would love to come back'
+                          : '例: 子どもがすごく楽しそうだった！また来年も行きたい',
+                      border: const OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 14),
                   Row(
                     children: [
-                      const Text(
-                        '📸 思い出写真',
-                        style: TextStyle(fontWeight: FontWeight.bold),
+                      Text(
+                        isEnglish ? '📸 Photos' : '📸 思い出写真',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        '（${photos.length}/$kMaxVisitedPhotosPerSpot枚・自動軽量化）',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: Colors.grey.shade600,
+                      Expanded(
+                        child: Text(
+                          isEnglish
+                              ? '(${photos.length}/$kMaxVisitedPhotosPerSpot · auto-compressed)'
+                              : '（${photos.length}/$kMaxVisitedPhotosPerSpot枚・自動軽量化）',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey.shade600,
+                          ),
                         ),
                       ),
                     ],
@@ -605,16 +639,20 @@ void showVisitedStampEditorDialog({
                                 )
                               : const Icon(Icons.photo_library_outlined,
                                   size: 17),
-                          label: const Text('アルバムから追加',
-                              style: TextStyle(fontSize: 12)),
+                          label: Text(
+                            isEnglish ? 'Add from Gallery' : 'アルバムから追加',
+                            style: const TextStyle(fontSize: 12),
+                          ),
                         ),
                         OutlinedButton.icon(
                           onPressed: isPickingPhoto
                               ? null
                               : () => pickFromCamera(setDialogState),
                           icon: const Icon(Icons.camera_alt_outlined, size: 17),
-                          label: const Text('カメラで撮影',
-                              style: TextStyle(fontSize: 12)),
+                          label: Text(
+                            isEnglish ? 'Take Photo' : 'カメラで撮影',
+                            style: const TextStyle(fontSize: 12),
+                          ),
                         ),
                       ],
                     ),
@@ -634,7 +672,7 @@ void showVisitedStampEditorDialog({
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(dialogCtx).pop(),
-                child: const Text('キャンセル'),
+                child: Text(isEnglish ? 'Cancel' : 'キャンセル'),
               ),
               FilledButton(
                 onPressed: () {
@@ -648,7 +686,7 @@ void showVisitedStampEditorDialog({
                   onSave(updated);
                   Navigator.of(dialogCtx).pop();
                 },
-                child: const Text('保存する'),
+                child: Text(isEnglish ? 'Save' : '保存する'),
               ),
             ],
           );

@@ -24,6 +24,7 @@ class FavoritesScreen extends StatefulWidget {
   final ValueChanged<PartnerPick>? onChangeMyRole;
   final bool isPremium;
   final VoidCallback? onOpenPremium;
+  final bool isEnglish;
 
   const FavoritesScreen({
     super.key,
@@ -40,6 +41,7 @@ class FavoritesScreen extends StatefulWidget {
     this.onChangeMyRole,
     this.isPremium = false,
     this.onOpenPremium,
+    this.isEnglish = false,
   });
 
   @override
@@ -103,11 +105,13 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          '行きたいリスト ＆ 思い出スタンプ帳',
+                        Text(
+                          widget.isEnglish
+                              ? 'Saved Spots & Memories'
+                              : '行きたいリスト ＆ 思い出スタンプ帳',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 14.5,
                             fontWeight: FontWeight.bold,
                           ),
@@ -129,8 +133,12 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                             Expanded(
                               child: Text(
                                 widget.coupleRoomCode.isEmpty
-                                    ? '端末内のみ保存（🔑合言葉設定で機種変引き継ぎ・共有ON）'
-                                    : '合言葉: ${widget.coupleRoomCode}（同期: ${widget.syncStatusLabel}）',
+                                    ? (widget.isEnglish
+                                        ? 'Saved locally (set a Sync Code to back up & share)'
+                                        : '端末内のみ保存（🔑合言葉設定で機種変引き継ぎ・共有ON）')
+                                    : (widget.isEnglish
+                                        ? 'Sync Code: ${widget.coupleRoomCode} (${widget.syncStatusLabel})'
+                                        : '合言葉: ${widget.coupleRoomCode}（同期: ${widget.syncStatusLabel}）'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -147,30 +155,35 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                   if (widget.favoriteSpots.isNotEmpty)
                     IconButton.filledTonal(
                       visualDensity: VisualDensity.compact,
-                      tooltip: '🎰 行きたい候補からルーレット抽選！',
+                      tooltip: widget.isEnglish
+                          ? '🎰 Pick a saved spot randomly'
+                          : '🎰 行きたい候補からルーレット抽選！',
                       onPressed: () => _showFavoritesRouletteDialog(context),
                       icon: const Text('🎰', style: TextStyle(fontSize: 16)),
                     ),
                   IconButton.filledTonal(
                     visualDensity: VisualDensity.compact,
-                    tooltip: '今すぐ同期',
+                    tooltip: widget.isEnglish ? 'Sync now' : '今すぐ同期',
                     onPressed: widget.onTriggerSync,
                     icon: const Icon(Icons.sync, size: 18),
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
-                    tooltip: 'LINE等で共有',
+                    tooltip: widget.isEnglish ? 'Copy to share' : 'LINE等で共有',
                     onPressed: () {
                       final shareText =
                           CoupleSyncService.exportFavoritesShareText(
                         widget.favoriteSpots,
                         widget.coupleRoomCode,
+                        isEnglish: widget.isEnglish,
                       );
                       Clipboard.setData(ClipboardData(text: shareText));
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
+                        SnackBar(
                           content: Text(
-                            '📋 お気に入り＆思い出一覧をコピーしました！LINEに貼り付けて共有できます',
+                            widget.isEnglish
+                                ? '📋 Saved list copied to clipboard!'
+                                : '📋 お気に入り＆思い出一覧をコピーしました！LINEに貼り付けて共有できます',
                           ),
                           duration: Duration(seconds: 3),
                         ),
@@ -180,7 +193,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
-                    tooltip: '合言葉を変更',
+                    tooltip: widget.isEnglish
+                        ? 'Set / Change Sync Code'
+                        : '合言葉を変更',
                     onPressed: () => _showRoomCodeDialog(context),
                     icon: const Icon(Icons.key, size: 18),
                   ),
@@ -202,31 +217,37 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      const Text(
-                        '📱 このスマホ:',
-                        style: TextStyle(
+                      Text(
+                        widget.isEnglish ? '📱 This device:' : '📱 このスマホ:',
+                        style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       SafeChoiceChip(
                         visualDensity: VisualDensity.compact,
-                        label: const Text('👤 メンバーA',
-                            style: TextStyle(fontSize: 12)),
+                        label: Text(
+                          widget.isEnglish ? '👤 Member A' : '👤 メンバーA',
+                          style: const TextStyle(fontSize: 12),
+                        ),
                         selected: widget.myRole != PartnerPick.wife,
                         onSelected: (_) =>
                             widget.onChangeMyRole?.call(PartnerPick.husband),
                       ),
                       SafeChoiceChip(
                         visualDensity: VisualDensity.compact,
-                        label: const Text('👥 メンバーB',
-                            style: TextStyle(fontSize: 12)),
+                        label: Text(
+                          widget.isEnglish ? '👥 Member B' : '👥 メンバーB',
+                          style: const TextStyle(fontSize: 12),
+                        ),
                         selected: widget.myRole == PartnerPick.wife,
                         onSelected: (_) =>
                             widget.onChangeMyRole?.call(PartnerPick.wife),
                       ),
                       Text(
-                        '※共有ルームで❤️を押すと自動で識別',
+                        widget.isEnglish
+                            ? 'Automatically tagged when you tap ❤️'
+                            : '※共有ルームで❤️を押すと自動で識別',
                         style: TextStyle(
                           fontSize: 10.5,
                           color: colorScheme.onSurfaceVariant,
@@ -255,7 +276,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                         const Text('👑 ', style: TextStyle(fontSize: 13)),
                         Expanded(
                           child: Text(
-                            'フリー保存枠: ${widget.favoriteSpots.length} / ${MonetizationService.freeMaxFavorites}件',
+                            widget.isEnglish
+                                ? 'Free slots: ${widget.favoriteSpots.length} / ${MonetizationService.freeMaxFavorites}'
+                                : 'フリー保存枠: ${widget.favoriteSpots.length} / ${MonetizationService.freeMaxFavorites}件',
                             style: const TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.bold,
@@ -263,7 +286,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                           ),
                         ),
                         Text(
-                          '無制限にする ➔',
+                          widget.isEnglish ? 'Go Unlimited →' : '無制限にする ➔',
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.bold,
@@ -287,7 +310,11 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
             children: [
               SafeFilterChip(
                 visualDensity: VisualDensity.compact,
-                label: Text('すべて (${widget.favoriteSpots.length})'),
+                label: Text(
+                  widget.isEnglish
+                      ? 'All (${widget.favoriteSpots.length})'
+                      : 'すべて (${widget.favoriteSpots.length})',
+                ),
                 selected: _selectedFilter == null && !_onlyVisitedFilter,
                 onSelected: (_) => setState(() {
                   _selectedFilter = null;
@@ -298,7 +325,11 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
               SafeFilterChip(
                 visualDensity: VisualDensity.compact,
                 avatar: const Text('💮'),
-                label: Text('行ったよ！思い出 ($visitedCount)'),
+                label: Text(
+                  widget.isEnglish
+                      ? 'Visited ($visitedCount)'
+                      : '行ったよ！思い出 ($visitedCount)',
+                ),
                 selected: _onlyVisitedFilter,
                 selectedColor: Colors.orange.shade100,
                 onSelected: (val) => setState(() {
@@ -325,7 +356,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     child: SafeFilterChip(
                       visualDensity: VisualDensity.compact,
                       avatar: Text(pick.icon),
-                      label: Text('${pick.label} ($count)'),
+                      label: Text(
+                        '${pick.localizedLabel(isEnglish: widget.isEnglish)} ($count)',
+                      ),
                       selected: _selectedFilter == pick && !_onlyVisitedFilter,
                       onSelected: (_) {
                         setState(() {
@@ -350,7 +383,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
             children: [
               SafeFilterChip(
                 visualDensity: VisualDensity.compact,
-                label: const Text('📂 全ジャンル'),
+                label: Text(
+                  widget.isEnglish ? '📂 All Categories' : '📂 全ジャンル',
+                ),
                 selected: _selectedCategoryFilter == null,
                 selectedColor: colorScheme.primaryContainer,
                 onSelected: (_) => setState(() {
@@ -358,7 +393,10 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                 }),
               ),
               const SizedBox(width: 6),
-              ...SpotCategory.commercialCategories.map((cat) {
+              ...(widget.isEnglish
+                      ? SpotCategory.inboundCategories
+                      : SpotCategory.commercialCategories)
+                  .map((cat) {
                 final count = widget.favoriteSpots
                     .where((s) => s.category == cat)
                     .length;
@@ -368,7 +406,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                   child: SafeFilterChip(
                     visualDensity: VisualDensity.compact,
                     avatar: Text(cat.icon),
-                    label: Text('${cat.label} ($count)'),
+                    label: Text(
+                      '${cat.localizedLabel(isEnglish: widget.isEnglish)} ($count)',
+                    ),
                     selected: isSelected,
                     selectedColor: colorScheme.primaryContainer,
                     onSelected: (_) {
@@ -402,15 +442,23 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                         const SizedBox(height: 12),
                         Text(
                           _onlyVisitedFilter
-                              ? 'まだ「💮 行ったよ！」スタンプがありません'
-                              : 'まだ「行きたい！」スポットがありません',
+                              ? (widget.isEnglish
+                                  ? 'No "Visited" Stamps Yet'
+                                  : 'まだ「💮 行ったよ！」スタンプがありません')
+                              : (widget.isEnglish
+                                  ? 'No Saved Spots Yet'
+                                  : 'まだ「行きたい！」スポットがありません'),
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         const SizedBox(height: 6),
                         Text(
                           _onlyVisitedFilter
-                              ? '実際にお出かけしたスポットの「💮 行ったよ！」ボタンを押すと、思い出スタンプ帳として記録されます！'
-                              : '気になるスポットのハート❤️ボタンを押すと「行きたいリスト」に保存されます！\n（🔑合言葉を設定しておくと、機種変更時のデータ引き継ぎや家族・友達との共有にも使えて安心です）',
+                              ? (widget.isEnglish
+                                  ? 'Tap "Visited!" on any spot you\'ve been to and keep a memory stamp with photos & notes.'
+                                  : '実際にお出かけしたスポットの「💮 行ったよ！」ボタンを押すと、思い出スタンプ帳として記録されます！')
+                              : (widget.isEnglish
+                                  ? 'Tap the ❤️ button on any spot to save it here.\nSet a Sync Code (🔑) to back up your list or share with travel companions.'
+                                  : '気になるスポットのハート❤️ボタンを押すと「行きたいリスト」に保存されます！\n（🔑合言葉を設定しておくと、機種変更時のデータ引き継ぎや家族・友達との共有にも使えて安心です）'),
                           textAlign: TextAlign.center,
                           style:
                               Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -472,7 +520,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                                   Border.all(color: Colors.deepOrange.shade300),
                             ),
                             child: Text(
-                              '💮 行ったよ！ ${spot.visitedDate} (${"★" * spot.visitedRating})',
+                              widget.isEnglish
+                                  ? '💮 Visited! ${spot.visitedDate} (${"★" * spot.visitedRating})'
+                                  : '💮 行ったよ！ ${spot.visitedDate} (${"★" * spot.visitedRating})',
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.bold,
@@ -495,7 +545,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                             ),
                           ),
                           child: Text(
-                            '${pick.icon} ${pick.label}',
+                            '${pick.icon} ${pick.localizedLabel(isEnglish: widget.isEnglish)}',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
@@ -512,9 +562,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                           SafeActionChip(
                             visualDensity: VisualDensity.compact,
                             avatar: const Text('✨'),
-                            label: const Text(
-                              '私も行きたい！',
-                              style: TextStyle(
+                            label: Text(
+                              widget.isEnglish ? 'Me too!' : '私も行きたい！',
+                              style: const TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -536,7 +586,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
-                            '${spot.category.icon} ${spot.category.label}',
+                            '${spot.category.icon} ${spot.category.localizedLabel(isEnglish: widget.isEnglish)}',
                             style: const TextStyle(fontSize: 12),
                           ),
                         ),
@@ -544,7 +594,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     ),
                   ),
                   IconButton(
-                    tooltip: '候補から外す',
+                    tooltip: widget.isEnglish ? 'Remove from Saved' : '候補から外す',
                     onPressed: () => widget.onRemoveFavorite(spot),
                     icon: const Icon(Icons.delete_outline, size: 20),
                   ),
@@ -569,11 +619,18 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
               const SizedBox(height: 4),
               Row(
                 children: [
-                  Icon(Icons.directions_car,
-                      size: 16, color: colorScheme.primary),
+                  Icon(
+                    widget.isEnglish
+                        ? Icons.directions_transit
+                        : Icons.directions_car,
+                    size: 16,
+                    color: colorScheme.primary,
+                  ),
                   const SizedBox(width: 4),
                   Text(
-                    '${spot.driveTimeLabel}（約${spot.distanceKm.toStringAsFixed(0)}km）',
+                    widget.isEnglish
+                        ? '${spot.transitOrWalkLabel} (~${spot.distanceKm.toStringAsFixed(0)} km)'
+                        : '${spot.driveTimeLabel}（約${spot.distanceKm.toStringAsFixed(0)}km）',
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
                       color: colorScheme.primary,
@@ -593,6 +650,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                 VisitedMemoryBox(
                   spot: spot,
                   onEditTap: () => _showVisitedStampDialog(context, spot),
+                  isEnglish: widget.isEnglish,
                 ),
 
               // 💬 Googleマップのレビュー・評価枠（ある場合は別枠で表示）
@@ -619,7 +677,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                             children: [
                               const Text('💬 ', style: TextStyle(fontSize: 14)),
                               Text(
-                                'Googleマップのレビュー',
+                                widget.isEnglish
+                                    ? 'Google Maps Reviews'
+                                    : 'Googleマップのレビュー',
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
@@ -637,7 +697,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                spot.googleRatingBadgeText,
+                                spot.localizedGoogleRatingBadgeText(
+                                  isEnglish: widget.isEnglish,
+                                ),
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
@@ -653,7 +715,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                               (rev) => Padding(
                                 padding: const EdgeInsets.only(top: 2),
                                 child: Text(
-                                  '・$rev',
+                                  widget.isEnglish ? '• $rev' : '・$rev',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     color: Colors.blueGrey.shade900,
@@ -684,7 +746,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     Expanded(
                       child: Text(
                         spot.coupleNote.isEmpty
-                            ? 'ひとことメモを追加（例：土曜の午前中に出発しよう！）'
+                            ? (widget.isEnglish
+                                ? 'Add a quick note (e.g. Go on Saturday morning!)'
+                                : 'ひとことメモを追加（例：土曜の午前中に出発しよう！）')
                             : spot.coupleNote,
                         style: TextStyle(
                           fontSize: 13,
@@ -696,7 +760,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     ),
                     TextButton(
                       onPressed: () => _showEditFavoriteDialog(context, spot),
-                      child: const Text('編集'),
+                      child: Text(widget.isEnglish ? 'Edit' : '編集'),
                     ),
                   ],
                 ),
@@ -724,9 +788,13 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     ),
                     icon: const Icon(Icons.open_in_new, size: 16),
                     label: Text(
-                      spot.url.isNotEmpty
-                          ? '🌐 ${spot.sourceBadgeLabel}の元記事・公式を見る'
-                          : '🔍 Webで最新情報を検索',
+                      widget.isEnglish
+                          ? (spot.url.isNotEmpty
+                              ? '🌐 Open ${spot.localizedSourceBadgeLabel(isEnglish: true)}'
+                              : '🔍 Search on Google')
+                          : (spot.url.isNotEmpty
+                              ? '🌐 ${spot.sourceBadgeLabel}の元記事・公式を見る'
+                              : '🔍 Webで最新情報を検索'),
                       style: const TextStyle(
                           fontSize: 12.5, fontWeight: FontWeight.bold),
                     ),
@@ -742,7 +810,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                       onPressed: () => _showVisitedStampDialog(context, spot),
                       icon: const Text('💮', style: TextStyle(fontSize: 14)),
                       label: Text(
-                        spot.isVisited ? '思い出編集' : '行ったよ！',
+                        widget.isEnglish
+                            ? (spot.isVisited ? 'Edit Memory' : 'Visited!')
+                            : (spot.isVisited ? '思い出編集' : '行ったよ！'),
                         style: const TextStyle(fontSize: 12),
                       ),
                     ),
@@ -752,8 +822,10 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     child: OutlinedButton.icon(
                       onPressed: () => _showEditFavoriteDialog(context, spot),
                       icon: const Icon(Icons.edit_note, size: 16),
-                      label:
-                          const Text('メモ編集', style: TextStyle(fontSize: 12)),
+                      label: Text(
+                        widget.isEnglish ? 'Edit Note' : 'メモ編集',
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -761,20 +833,26 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     child: FilledButton.tonalIcon(
                       onPressed: () async {
                         await Clipboard.setData(
-                          ClipboardData(text: spot.toShareText()),
+                          ClipboardData(
+                            text: spot.toShareText(isEnglish: widget.isEnglish),
+                          ),
                         );
                         if (!context.mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
+                          SnackBar(
                             content: Text(
-                              '📋 LINE等で送れる紹介テキスト＆マップURLをコピーしました！',
+                              widget.isEnglish
+                                  ? '📋 Spot details & map link copied!'
+                                  : '📋 LINE等で送れる紹介テキスト＆マップURLをコピーしました！',
                             ),
                           ),
                         );
                       },
                       icon: const Icon(Icons.share, size: 16),
-                      label:
-                          const Text('LINE共有', style: TextStyle(fontSize: 12)),
+                      label: Text(
+                        widget.isEnglish ? 'Share' : 'LINE共有',
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                   ),
                 ],
@@ -791,6 +869,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     showVisitedStampEditorDialog(
       context: context,
       spot: spot,
+      isEnglish: widget.isEnglish,
       onSave: (updated) {
         if (widget.onUpdateVisitedSpot != null) {
           widget.onUpdateVisitedSpot!(updated);
@@ -815,18 +894,26 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              title: const Row(
+              title: Row(
                 children: [
-                  Text('🎰 ', style: TextStyle(fontSize: 24)),
-                  Expanded(child: Text('おでかけナビ ルーレット！')),
+                  const Text('🎰 ', style: TextStyle(fontSize: 24)),
+                  Expanded(
+                    child: Text(
+                      widget.isEnglish
+                          ? 'Odekake Roulette!'
+                          : 'おでかけナビ ルーレット！',
+                    ),
+                  ),
                 ],
               ),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
-                    '行きたいリストから選ばれた今週末の行き先は…',
-                    style: TextStyle(fontSize: 12.5),
+                  Text(
+                    widget.isEnglish
+                        ? 'Your random pick from Saved spots...'
+                        : '行きたいリストから選ばれた今週末の行き先は…',
+                    style: const TextStyle(fontSize: 12.5),
                   ),
                   const SizedBox(height: 12),
                   Container(
@@ -857,7 +944,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '📍 ${picked.address}（${picked.driveTimeLabel}）',
+                          widget.isEnglish
+                              ? '📍 ${picked.address} (${picked.transitOrWalkLabel})'
+                              : '📍 ${picked.address}（${picked.driveTimeLabel}）',
                           textAlign: TextAlign.center,
                           style: const TextStyle(fontSize: 12),
                         ),
@@ -874,14 +963,14 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     });
                   },
                   icon: const Icon(Icons.refresh, size: 18),
-                  label: const Text('もう一度回す！'),
+                  label: Text(widget.isEnglish ? 'Spin Again' : 'もう一度回す！'),
                 ),
                 FilledButton(
                   onPressed: () {
                     Navigator.of(dialogCtx).pop();
                     widget.onOpenSpotDetail(picked);
                   },
-                  child: const Text('詳細を見る'),
+                  child: Text(widget.isEnglish ? 'View Details' : '詳細を見る'),
                 ),
               ],
             );
@@ -912,14 +1001,18 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              title: Text('「${spot.title}」のメモ・ステータス'),
+              title: Text(
+                widget.isEnglish
+                    ? 'Note & Status for "${spot.title}"'
+                    : '「${spot.title}」のメモ・ステータス',
+              ),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'ステータス',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                  Text(
+                    widget.isEnglish ? 'Status' : 'ステータス',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
@@ -928,7 +1021,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     children: choices.map((pick) {
                       return SafeChoiceChip(
                         avatar: Text(pick.icon),
-                        label: Text(pick.label),
+                        label: Text(
+                          pick.localizedLabel(isEnglish: widget.isEnglish),
+                        ),
                         selected: selectedPick == pick,
                         onSelected: (_) {
                           setDialogState(() => selectedPick = pick);
@@ -937,17 +1032,19 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     }).toList(),
                   ),
                   const SizedBox(height: 16),
-                  const Text(
-                    'ひとことメモ',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                  Text(
+                    widget.isEnglish ? 'Quick Note' : 'ひとことメモ',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
                   TextField(
                     controller: noteController,
                     maxLines: 2,
-                    decoration: const InputDecoration(
-                      hintText: '例：土曜のお昼に行きたい！レジャーシート持参で',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      hintText: widget.isEnglish
+                          ? 'e.g. Best to visit right when it opens!'
+                          : '例：土曜のお昼に行きたい！レジャーシート持参で',
+                      border: const OutlineInputBorder(),
                     ),
                   ),
                 ],
@@ -955,7 +1052,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('キャンセル'),
+                  child: Text(widget.isEnglish ? 'Cancel' : 'キャンセル'),
                 ),
                 FilledButton(
                   onPressed: () {
@@ -966,7 +1063,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     );
                     Navigator.of(dialogContext).pop();
                   },
-                  child: const Text('保存する'),
+                  child: Text(widget.isEnglish ? 'Save' : '保存する'),
                 ),
               ],
             );
@@ -982,29 +1079,41 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('🔑 クラウド保存・共有の合言葉設定'),
+          title: Text(
+            widget.isEnglish
+                ? '🔑 Cloud Backup & Sync Code'
+                : '🔑 クラウド保存・共有の合言葉設定',
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                '合言葉を設定してメモしておくと、行きたいリスト・旅のしおり・思い出スタンプがクラウドに保存されます。\n機種変更やブラウザの履歴削除でも消えず、別の端末から同じ合言葉を入れるだけで復元できます。家族・パートナー・友達とのリアルタイム共有にも使えます。',
-                style: TextStyle(fontSize: 13),
+              Text(
+                widget.isEnglish
+                    ? 'Set a Sync Code to back up your Saved spots, Trip Plans, and Visited stamps to the cloud. Enter the same code on another device to restore or share in real time.'
+                    : '合言葉を設定してメモしておくと、行きたいリスト・旅のしおり・思い出スタンプがクラウドに保存されます。\n機種変更やブラウザの履歴削除でも消えず、別の端末から同じ合言葉を入れるだけで復元できます。家族・パートナー・友達とのリアルタイム共有にも使えます。',
+                style: const TextStyle(fontSize: 13),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: controller,
-                decoration: const InputDecoration(
-                  labelText: 'クラウド保存・共有の合言葉',
-                  hintText: '例: pair-7k3m-9p2x',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: widget.isEnglish ? 'Sync Code' : 'クラウド保存・共有の合言葉',
+                  hintText: widget.isEnglish
+                      ? 'e.g. pair-7k3m-9p2x'
+                      : '例: pair-7k3m-9p2x',
+                  border: const OutlineInputBorder(),
                 ),
               ),
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
                   icon: const Icon(Icons.auto_fix_high, size: 16),
-                  label: const Text('専用の合言葉を自動発行する'),
+                  label: Text(
+                    widget.isEnglish
+                        ? 'Generate Random Code'
+                        : '専用の合言葉を自動発行する',
+                  ),
                   onPressed: () {
                     controller.text = CoupleSyncService.generateRandomRoomCode();
                   },
@@ -1024,7 +1133,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        '合言葉を保存するとクラウド自動同期がONになります。機種変更先や家族のスマホでも同じ合言葉を入力して「今すぐ同期」を押してください。',
+                        widget.isEnglish
+                            ? 'Cloud auto-sync turns on once saved. Enter the same code on another device and tap Sync.'
+                            : '合言葉を保存するとクラウド自動同期がONになります。機種変更先や家族のスマホでも同じ合言葉を入力して「今すぐ同期」を押してください。',
                         style: TextStyle(
                             fontSize: 11, color: Colors.blue.shade900),
                       ),
@@ -1037,7 +1148,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('キャンセル'),
+              child: Text(widget.isEnglish ? 'Cancel' : 'キャンセル'),
             ),
             FilledButton(
               onPressed: () {
@@ -1046,7 +1157,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                 }
                 Navigator.of(dialogContext).pop();
               },
-              child: const Text('設定＆同期'),
+              child: Text(widget.isEnglish ? 'Save & Sync' : '設定＆同期'),
             ),
           ],
         );
